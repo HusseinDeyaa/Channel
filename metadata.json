@@ -1,0 +1,6 @@
+{
+  "name": "دليل القنوات",
+  "description": "دليل شامل لأكثر من 32 ألف قناة تلفزيونية عالمية مصنفة حسب الأقسام والدول مع بحث سريع ومفضلة وقسم محمي برمز مرور لقنوات الكبار.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

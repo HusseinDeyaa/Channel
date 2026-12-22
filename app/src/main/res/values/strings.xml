@@ -1,0 +1,166 @@
+<resources>
+    <string name="app_name">دليل القنوات</string>
+    <string name="app_tagline">أكثر من 32 ألف قناة تلفزيونية من جميع أنحاء العالم</string>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_categories">الأقسام</string>
+    <string name="nav_countries">الدول</string>
+    <string name="nav_search">البحث</string>
+    <string name="nav_favorites">المفضلة</string>
+
+    <string name="loading_channels">جاري تحميل جميع القنوات والأقسام…</string>
+    <string name="loading_error">تعذر تحميل ملف القنوات</string>
+    <string name="retry">إعادة المحاولة</string>
+
+    <string name="search_placeholder">ابحث عن قناة، شبكة، مالك أو دولة…</string>
+    <string name="search_countries_placeholder">ابحث عن دولة أو رمز…</string>
+    <string name="search_in_section">ابحث داخل هذا القسم…</string>
+
+    <string name="stat_total_channels">إجمالي القنوات</string>
+    <string name="stat_active">عاملة</string>
+    <string name="stat_closed">مغلقة</string>
+    <string name="stat_with_website">بموقع رسمي</string>
+    <string name="stat_categories">الأقسام</string>
+    <string name="stat_countries">الدول</string>
+    <string name="stat_networks">الشبكات</string>
+    <string name="stat_arab">عربية</string>
+
+    <string name="section_featured_arab">القنوات العربية</string>
+    <string name="section_featured_arab_subtitle">تصفح قنوات 22 دولة عربية</string>
+    <string name="section_top_categories">أبرز الأقسام</string>
+    <string name="section_all_categories">جميع الأقسام والتصنيفات</string>
+    <string name="section_all_channels">جميع القنوات</string>
+    <string name="section_view_all">عرض الكل</string>
+    <string name="section_adult_title">قنوات الكبار (+18)</string>
+    <string name="section_adult_locked_subtitle">قسم محمي برمز مرور — اضغط لإدخال الرمز</string>
+    <string name="section_adult_unlocked_subtitle">القسم مفتوح الآن — اضغط للتصفح</string>
+    <string name="section_adult_lock">قفل القسم</string>
+    <string name="section_adult_badge">محمي</string>
+    <string name="section_adult_open_badge">مفتوح</string>
+
+    <string name="pin_dialog_title">قسم قنوات الكبار (+18)</string>
+    <string name="pin_dialog_subtitle">أدخل كلمة المرور لفتح هذا القسم</string>
+    <string name="pin_error_wrong">كلمة المرور غير صحيحة، حاول مرة أخرى</string>
+    <string name="pin_action_unlock">فتح القسم</string>
+    <string name="pin_action_cancel">إلغاء</string>
+
+    <string name="filter_all">الكل</string>
+    <string name="filter_active">عاملة</string>
+    <string name="filter_closed">مغلقة</string>
+    <string name="filter_website">بموقع</string>
+    <string name="filter_network">بشبكة</string>
+    <string name="filter_arab_countries">الدول العربية</string>
+    <string name="filter_most_channels">الأكثر قنوات</string>
+    <string name="filter_alpha">أبجدياً</string>
+    <string name="filter_include_adult">تضمين +18</string>
+
+    <string name="sort_name_asc">الاسم (أ–ي)</string>
+    <string name="sort_name_desc">الاسم (ي–أ)</string>
+    <string name="sort_launched_desc">الأحدث إطلاقاً</string>
+    <string name="sort_country">الدولة</string>
+
+    <string name="channel_status_active">عاملة</string>
+    <string name="channel_status_closed">مغلقة</string>
+    <string name="channel_detail_id">المعرّف الفريد</string>
+    <string name="channel_detail_alt_names">الأسماء البديلة</string>
+    <string name="channel_detail_country">الدولة</string>
+    <string name="channel_detail_categories">الأقسام</string>
+    <string name="channel_detail_network">الشبكة</string>
+    <string name="channel_detail_owners">المالكون</string>
+    <string name="channel_detail_launched">تاريخ الإطلاق</string>
+    <string name="channel_detail_closed">تاريخ الإغلاق</string>
+    <string name="channel_detail_replaced_by">القناة البديلة</string>
+    <string name="channel_detail_nsfw">محتوى للبالغين (+18)</string>
+    <string name="channel_detail_nsfw_yes">نعم</string>
+    <string name="channel_detail_nsfw_no">لا</string>
+    <string name="channel_detail_website">الموقع الرسمي</string>
+    <string name="channel_action_visit_website">زيارة الموقع</string>
+    <string name="channel_action_copy">نسخ</string>
+    <string name="channel_action_share">مشاركة</string>
+    <string name="channel_action_favorite">مفضلة</string>
+    <string name="channel_action_unfavorite">إزالة من المفضلة</string>
+    <string name="copied_to_clipboard">تم النسخ إلى الحافظة</string>
+    <string name="cannot_open_link">تعذر فتح الرابط</string>
+    <string name="none_value">غير محدد</string>
+
+    <string name="empty_search_title">لا توجد نتائج مطابقة</string>
+    <string name="empty_search_subtitle">جرّب تعديل كلمات البحث أو إزالة الفلاتر</string>
+    <string name="empty_favorites_title">قائمة المفضلة فارغة</string>
+    <string name="empty_favorites_subtitle">اضغط على أيقونة القلب بجانب أي قناة لإضافتها هنا</string>
+    <string name="hidden_adult_favorites_note">توجد %d قناة في المفضلة داخل قسم الكبار المحمي</string>
+
+    <string name="cd_back">رجوع</string>
+    <string name="cd_clear_search">مسح البحث</string>
+    <string name="cd_toggle_theme">تغيير المظهر</string>
+    <string name="cd_close">إغلاق</string>
+    <string name="cd_lock">قفل</string>
+    <string name="cd_unlock">مفتوح</string>
+    <string name="cd_backspace">مسح رقم</string>
+    <string name="cd_favorite">إضافة أو إزالة من المفضلة</string>
+    <string name="cd_share">مشاركة معلومات القناة</string>
+    <string name="cd_copy">نسخ إلى الحافظة</string>
+    <string name="cd_filter">تصفية وترتيب</string>
+    <string name="cd_networks">استعراض الشبكات</string>
+    <string name="networks_title">الشبكات التلفزيونية</string>
+    <string name="search_networks_placeholder">ابحث عن شبكة…</string>
+    <string name="channels_count_format">%d قناة</string>
+    <string name="results_count_format">%d نتيجة</string>
+
+    <string name="player_title">المشغل الشامل</string>
+    <string name="player_open_cta">تشغيل القناة</string>
+    <string name="player_live_available">بث مباشر متاح</string>
+    <string name="player_live_badge">مباشر</string>
+    <string name="player_custom_card_title">تشغيل رابط بث أو قائمة M3U</string>
+    <string name="player_custom_card_subtitle">يدعم HLS (M3U8) و DASH و SmoothStreaming و RTSP و MP4 و MKV و TS و WebM والملفات المحلية</string>
+    <string name="player_filter_live">بث مباشر</string>
+    <string name="player_streams_loading">جاري جلب روابط البث المباشر…</string>
+    <string name="player_streams_ready">%d قناة لها بث مباشر جاهز</string>
+    <string name="player_streams_offline">تعذر جلب روابط البث التلقائي — يمكنك تشغيل رابط مخصص أو الموقع الرسمي</string>
+
+    <string name="player_mode_video">مشغل فيديو</string>
+    <string name="player_mode_web">مشغل ويب</string>
+    <string name="player_buffering">جاري التحميل والتخزين المؤقت…</string>
+    <string name="player_error_title">تعذر تشغيل هذا البث</string>
+    <string name="player_error_generic">قد يكون الرابط غير متاح حالياً أو الصيغة غير مدعومة من جهازك</string>
+    <string name="player_retry">إعادة المحاولة</string>
+    <string name="player_next_server">الخادم التالي</string>
+    <string name="player_try_web">فتح الموقع الرسمي</string>
+    <string name="player_no_direct_stream">لا يتوفر رابط بث مباشر مسجل لهذه القناة في القائمة العامة</string>
+    <string name="player_no_direct_stream_hint">يمكنك تشغيل الموقع الرسمي للقناة داخل التطبيق أو إدخال رابط بث مخصص (M3U8 / MPD / TS / RTSP / MP4).</string>
+
+    <string name="player_servers">مصادر البث</string>
+    <string name="player_server_label">خادم %d</string>
+    <string name="player_playlist">قائمة التشغيل</string>
+    <string name="player_related_channels">قنوات مشابهة</string>
+    <string name="player_aspect_fit">ملائمة</string>
+    <string name="player_aspect_fill">ملء الشاشة</string>
+    <string name="player_aspect_zoom">تكبير</string>
+    <string name="player_tracks_title">الجودة والصوت والترجمة</string>
+    <string name="player_track_video">جودة الفيديو</string>
+    <string name="player_track_audio">المسار الصوتي</string>
+    <string name="player_track_text">الترجمة</string>
+    <string name="player_track_auto">تلقائي</string>
+    <string name="player_track_off">إيقاف</string>
+    <string name="player_speed">السرعة</string>
+    <string name="player_enter_url">رابط مخصص</string>
+
+    <string name="custom_stream_title">تشغيل رابط بث أو ملف</string>
+    <string name="custom_stream_subtitle">أدخل رابط بث بأي صيغة (M3U8, MPD, RTSP, ISM, TS, MP4, MKV, WebM, MP3, AAC) أو قائمة M3U</string>
+    <string name="custom_stream_url_label">رابط البث المباشر أو القائمة</string>
+    <string name="custom_stream_title_label">اسم القناة (اختياري)</string>
+    <string name="custom_stream_ua_label">User-Agent (اختياري)</string>
+    <string name="custom_stream_ref_label">Referer (اختياري)</string>
+    <string name="custom_stream_play_now">تشغيل الآن</string>
+    <string name="custom_stream_pick_file">اختيار فيديو أو ملف M3U من الجهاز</string>
+    <string name="custom_stream_invalid_url">يرجى إدخال رابط صحيح</string>
+    <string name="custom_stream_playlist_loaded">تم تحميل %d قناة من قائمة M3U</string>
+    <string name="custom_stream_playlist_failed">تعذر قراءة قائمة التشغيل</string>
+
+    <string name="cd_play">تشغيل</string>
+    <string name="cd_pause">إيقاف مؤقت</string>
+    <string name="cd_fullscreen">ملء الشاشة</string>
+    <string name="cd_exit_fullscreen">الخروج من ملء الشاشة</string>
+    <string name="cd_tracks">الجودة والترجمة</string>
+    <string name="cd_aspect_ratio">نسبة العرض</string>
+    <string name="cd_seek_forward">تقديم 10 ثوانٍ</string>
+    <string name="cd_seek_backward">ترجيع 10 ثوانٍ</string>
+</resources>

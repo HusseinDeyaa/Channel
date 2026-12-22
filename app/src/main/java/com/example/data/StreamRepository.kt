@@ -1,0 +1,135 @@
+package com.example.data
+
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class StreamRepository {
+
+    @Volatile
+    private var streamsByChannel: Map<String, List<StreamSource>> = emptyMap()
+
+    @Volatile
+    private var isLoaded: Boolean = false
+
+    fun getStreamsForChannel(channelId: String): List<StreamSource> =
+        streamsByChannel[channelId].orEmpty()
+
+    fun hasStream(channelId: String): Boolean =
+        !streamsByChannel[channelId].isNullOrEmpty()
+
+    fun getChannelsWithStreams(): Set<String> = streamsByChannel.keys
+
+    suspend fun fetchLiveStreams(forceRefresh: Boolean = false): Pair<Int, Int> =
+        withContext(Dispatchers.IO) {
+            if (isLoaded && !forceRefresh) {
+                val total = streamsByChannel.values.sumOf { it.size }
+                return@withContext streamsByChannel.size to total
+            }
+
+            val map = HashMap<String, MutableList<StreamSource>>(10_000)
+            var totalStreams = 0
+            val connection = (URL(IPTV_ORG_STREAMS_URL).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 25_000
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", DEFAULT_USER_AGENT)
+            }
+
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) {
+                    throw IllegalStateException("HTTP $code")
+                }
+                JsonReader(BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8), 65_536)).use { reader ->
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        val parsed = readStreamObject(reader)
+                        if (parsed != null && !parsed.channelId.isNullOrBlank()) {
+                            map.getOrPut(parsed.channelId) { ArrayList(2) }.add(parsed)
+                            totalStreams++
+                        }
+                    }
+                    reader.endArray()
+                }
+            } finally {
+                connection.disconnect()
+            }
+
+            // Sort streams per channel so highest quality appears first
+            for (list in map.values) {
+                list.sortByDescending { qualityRank(it.quality) }
+            }
+
+            streamsByChannel = map
+            isLoaded = true
+            map.size to totalStreams
+        }
+
+    private fun readStreamObject(reader: JsonReader): StreamSource? {
+        var channelId: String? = null
+        var url: String? = null
+        var title: String? = null
+        var quality: String? = null
+        var referrer: String? = null
+        var userAgent: String? = null
+
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "channel" -> channelId = reader.nextNullableString()?.takeIf { it.isNotBlank() }
+                "url" -> url = reader.nextNullableString()?.takeIf { it.isNotBlank() }
+                "title" -> title = reader.nextNullableString()?.takeIf { it.isNotBlank() }
+                "quality" -> quality = reader.nextNullableString()?.takeIf { it.isNotBlank() }
+                "referrer", "http_referrer" -> referrer = reader.nextNullableString()?.takeIf { it.isNotBlank() }
+                "user_agent" -> userAgent = reader.nextNullableString()?.takeIf { it.isNotBlank() }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+
+        val validUrl = url ?: return null
+        val displayTitle = title ?: quality ?: detectStreamFormat(validUrl).badge
+        return StreamSource(
+            url = validUrl,
+            title = displayTitle,
+            channelId = channelId,
+            quality = quality,
+            userAgent = userAgent,
+            referrer = referrer,
+            format = detectStreamFormat(validUrl),
+        )
+    }
+
+    private fun JsonReader.nextNullableString(): String? {
+        return when (peek()) {
+            JsonToken.NULL -> {
+                nextNull()
+                null
+            }
+            JsonToken.STRING -> nextString()
+            else -> {
+                skipValue()
+                null
+            }
+        }
+    }
+
+    private fun qualityRank(quality: String?): Int {
+        if (quality.isNullOrBlank()) return 0
+        val digits = quality.filter { it.isDigit() }.toIntOrNull() ?: 0
+        return digits
+    }
+
+    companion object {
+        const val IPTV_ORG_STREAMS_URL = "https://iptv-org.github.io/api/streams.json"
+        const val DEFAULT_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+    }
+}
