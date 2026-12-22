@@ -25,6 +25,23 @@ class StreamRepository {
 
     fun getChannelsWithStreams(): Set<String> = streamsByChannel.keys
 
+    @Synchronized
+    fun addImportedStreams(entries: Map<String, List<StreamSource>>) {
+        val merged = HashMap<String, MutableList<StreamSource>>(streamsByChannel.size + entries.size)
+        for ((k, v) in streamsByChannel) {
+            merged[k] = ArrayList(v)
+        }
+        for ((channelId, newStreams) in entries) {
+            val target = merged.getOrPut(channelId) { ArrayList() }
+            for (s in newStreams) {
+                if (target.none { it.url == s.url }) {
+                    target.add(0, s)
+                }
+            }
+        }
+        streamsByChannel = merged
+    }
+
     suspend fun fetchLiveStreams(forceRefresh: Boolean = false): Pair<Int, Int> =
         withContext(Dispatchers.IO) {
             if (isLoaded && !forceRefresh) {

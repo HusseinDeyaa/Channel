@@ -104,6 +104,7 @@ object CountryLocalization {
     )
 
     private val arabicOverrides: Map<String, String> = mapOf(
+        "XX" to "دولي / غير محدد",
         "UK" to "المملكة المتحدة",
         "US" to "الولايات المتحدة",
         "AE" to "الإمارات العربية المتحدة",

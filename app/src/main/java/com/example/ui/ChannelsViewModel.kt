@@ -15,6 +15,7 @@ import com.example.data.CountryFilter
 import com.example.data.CountryLocalization
 import com.example.data.CountrySortOrder
 import com.example.data.DirectoryData
+import com.example.data.IptvClassifier
 import com.example.data.M3uParser
 import com.example.data.PlayerMode
 import com.example.data.PlayerSession
@@ -235,17 +236,20 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                 try {
                     val entries = M3uParser.loadFromUrl(rawUrl, userAgent, referrer)
                     if (entries.isNotEmpty()) {
-                        pushPlayerSession(
-                            PlayerSession(
-                                title = title.ifBlank { "قائمة تشغيل M3U" },
-                                subtitle = "${entries.size} قناة في القائمة",
-                                streams = entries,
-                                activeStreamIndex = 0,
-                                initialMode = PlayerMode.VIDEO,
-                                isPlaylist = true,
+                        val (safeStreams, notice) = mergeImportedPlaylist(entries, title.ifBlank { "قائمة IPTV" })
+                        _uiState.update { it.copy(userNotice = notice) }
+                        if (safeStreams.isNotEmpty()) {
+                            pushPlayerSession(
+                                PlayerSession(
+                                    title = title.ifBlank { "قائمة تشغيل M3U" },
+                                    subtitle = "${safeStreams.size} قناة في القائمة",
+                                    streams = safeStreams,
+                                    activeStreamIndex = 0,
+                                    initialMode = PlayerMode.VIDEO,
+                                    isPlaylist = true,
+                                )
                             )
-                        )
-                        _uiState.update { it.copy(userNotice = "تم تحميل ${entries.size} قناة من قائمة M3U") }
+                        }
                         return@launch
                     }
                 } catch (_: Exception) {
@@ -264,6 +268,20 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                 format = format,
                 isWebPage = format == StreamFormat.WEB,
             )
+            val classification = IptvClassifier.classify(source)
+            if (classification.isAdult && !_uiState.value.isAdultUnlocked) {
+                mergeImportedPlaylist(listOf(source), source.title)
+                _uiState.update {
+                    it.copy(
+                        userNotice = "تم عزل هذا الرابط في قسم قنوات الكبار المحمي (+18)",
+                        showPinDialog = true,
+                        pinError = false,
+                        openAdultAfterUnlock = true,
+                    )
+                }
+                return@launch
+            }
+            mergeImportedPlaylist(listOf(source), source.title)
             pushPlayerSession(
                 PlayerSession(
                     title = source.title,
@@ -272,6 +290,7 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                     activeStreamIndex = 0,
                     webUrl = if (format == StreamFormat.WEB) rawUrl else null,
                     initialMode = if (format == StreamFormat.WEB) PlayerMode.WEB else PlayerMode.VIDEO,
+                    isAdult = classification.isAdult,
                 )
             )
         }
@@ -287,17 +306,20 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                 try {
                     val entries = M3uParser.loadFromContentUri(getApplication(), uri)
                     if (entries.isNotEmpty()) {
-                        pushPlayerSession(
-                            PlayerSession(
-                                title = uri.lastPathSegment ?: "قائمة M3U",
-                                subtitle = "${entries.size} قناة محلية",
-                                streams = entries,
-                                activeStreamIndex = 0,
-                                initialMode = PlayerMode.VIDEO,
-                                isPlaylist = true,
+                        val (safeStreams, notice) = mergeImportedPlaylist(entries, uri.lastPathSegment ?: "قائمة M3U")
+                        _uiState.update { it.copy(userNotice = notice) }
+                        if (safeStreams.isNotEmpty()) {
+                            pushPlayerSession(
+                                PlayerSession(
+                                    title = uri.lastPathSegment ?: "قائمة M3U",
+                                    subtitle = "${safeStreams.size} قناة محلية",
+                                    streams = safeStreams,
+                                    activeStreamIndex = 0,
+                                    initialMode = PlayerMode.VIDEO,
+                                    isPlaylist = true,
+                                )
                             )
-                        )
-                        _uiState.update { it.copy(userNotice = "تم تحميل ${entries.size} قناة من قائمة M3U") }
+                        }
                         return@launch
                     }
                 } catch (_: Exception) {
@@ -320,6 +342,225 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                 )
             )
         }
+    }
+
+    /**
+     * Merges imported IPTV entries into the exact same DirectoryData sections and categories.
+     * Adult channels are strictly isolated in adultChannels/adultByCategory behind the 12345 PIN lock.
+     */
+    private suspend fun mergeImportedPlaylist(
+        entries: List<StreamSource>,
+        sourceLabel: String,
+    ): Pair<List<StreamSource>, String> = withContext(Dispatchers.Default) {
+        val current = currentData()
+        val adultUnlocked = _uiState.value.isAdultUnlocked
+        if (current == null) {
+            val safe = entries.filter { !IptvClassifier.classify(it).isAdult || adultUnlocked }
+            return@withContext safe to "تم تحميل ${entries.size} قناة"
+        }
+
+        val regularList = current.regularChannels.toMutableList()
+        val adultList = current.adultChannels.toMutableList()
+        val arabList = current.arabChannels.toMutableList()
+        val byId = HashMap(current.channelsById)
+        val byLowerName = HashMap<String, Channel>(byId.size)
+        for (ch in byId.values) {
+            byLowerName.putIfAbsent(ch.name.trim().lowercase(Locale.ROOT), ch)
+        }
+
+        val regByCategory = current.regularByCategory.mapValues { it.value.toMutableList() }.toMutableMap()
+        val adultByCategory = current.adultByCategory.mapValues { it.value.toMutableList() }.toMutableMap()
+        val regByCountry = current.regularByCountry.mapValues { it.value.toMutableList() }.toMutableMap()
+        val regByNetwork = current.regularByNetwork.mapValues { it.value.toMutableList() }.toMutableMap()
+
+        val streamsToAdd = HashMap<String, MutableList<StreamSource>>()
+        val visibleForPlayer = ArrayList<StreamSource>(entries.size)
+
+        var addedRegular = 0
+        var addedAdult = 0
+        var linkedExisting = 0
+        var hiddenAdultCount = 0
+
+        for ((idx, rawEntry) in entries.withIndex()) {
+            val matchById = rawEntry.channelId?.let { id -> byId[id] }
+            val matchByName = byLowerName[rawEntry.title.trim().lowercase(Locale.ROOT)]
+            val existing = matchById ?: matchByName
+            val cls = IptvClassifier.classify(rawEntry, existing)
+
+            if (cls.isAdult) {
+                hiddenAdultCount++
+            }
+            if (!cls.isAdult || adultUnlocked) {
+                visibleForPlayer.add(rawEntry)
+            }
+
+            if (existing != null) {
+                val targetId = existing.id
+                val streamCopy = rawEntry.copy(channelId = targetId)
+                streamsToAdd.getOrPut(targetId) { ArrayList() }.add(streamCopy)
+                linkedExisting++
+                // If an existing regular channel was flagged adult by the imported entry's group, leave its metadata intact
+                continue
+            }
+
+            val syntheticId = buildString {
+                append("m3u_")
+                append(rawEntry.url.hashCode().toUInt().toString(16))
+                append('_')
+                append(idx)
+            }
+            if (byId.containsKey(syntheticId)) continue
+
+            val newChannel = Channel(
+                id = syntheticId,
+                name = rawEntry.title.ifBlank { "IPTV ${idx + 1}" },
+                altNames = emptyList(),
+                network = sourceLabel.takeIf { it.isNotBlank() },
+                owners = emptyList(),
+                country = cls.countryCode,
+                categories = listOf(cls.categoryKey),
+                isNsfw = cls.isAdult,
+                launched = null,
+                closed = null,
+                replacedBy = null,
+                website = null,
+                isAdult = cls.isAdult,
+                searchKey = "${rawEntry.title.lowercase(Locale.ROOT)}\u0001${rawEntry.group.orEmpty().lowercase(Locale.ROOT)}\u0001${cls.countryCode.lowercase(Locale.ROOT)}",
+            )
+
+            byId[syntheticId] = newChannel
+            byLowerName.putIfAbsent(newChannel.name.trim().lowercase(Locale.ROOT), newChannel)
+            streamsToAdd.getOrPut(syntheticId) { ArrayList() }.add(rawEntry.copy(channelId = syntheticId))
+
+            if (cls.isAdult) {
+                adultList.add(newChannel)
+                adultByCategory.getOrPut(cls.categoryKey) { ArrayList() }.add(newChannel)
+                addedAdult++
+            } else {
+                regularList.add(newChannel)
+                regByCategory.getOrPut(cls.categoryKey) { ArrayList() }.add(newChannel)
+                regByCountry.getOrPut(newChannel.country) { ArrayList() }.add(newChannel)
+                if (CountryLocalization.isArab(newChannel.country)) {
+                    arabList.add(newChannel)
+                }
+                newChannel.network?.let { net ->
+                    regByNetwork.getOrPut(net) { ArrayList() }.add(newChannel)
+                }
+                addedRegular++
+            }
+        }
+
+        streamRepository.addImportedStreams(streamsToAdd)
+
+        val nameComparator = compareBy<Channel> { it.name.lowercase(Locale.ROOT) }
+        regularList.sortWith(nameComparator)
+        adultList.sortWith(nameComparator)
+        arabList.sortWith(nameComparator)
+        regByCategory.values.forEach { it.sortWith(nameComparator) }
+        adultByCategory.values.forEach { it.sortWith(nameComparator) }
+        regByCountry.values.forEach { it.sortWith(nameComparator) }
+        regByNetwork.values.forEach { it.sortWith(nameComparator) }
+
+        val categories = regByCategory.entries
+            .map { (key, list) ->
+                val visual = CategoryLocalization.getVisual(key)
+                com.example.data.CategorySummary(
+                    key = key,
+                    arabicName = visual.arabicName,
+                    englishName = visual.englishName,
+                    count = list.size,
+                    isAdultSection = false,
+                )
+            }
+            .sortedWith(
+                compareBy<com.example.data.CategorySummary> { it.key == CategoryLocalization.UNCATEGORIZED_KEY }
+                    .thenByDescending { it.count },
+            )
+
+        val adultSubCategories = adultByCategory.entries
+            .map { (key, list) ->
+                val visual = CategoryLocalization.getVisual(key)
+                com.example.data.CategorySummary(
+                    key = key,
+                    arabicName = visual.arabicName,
+                    englishName = visual.englishName,
+                    count = list.size,
+                    isAdultSection = true,
+                )
+            }
+            .sortedByDescending { it.count }
+
+        val countries = regByCountry.entries
+            .map { (code, list) ->
+                com.example.data.CountrySummary(
+                    code = code,
+                    arabicName = CountryLocalization.getArabicName(code),
+                    englishName = CountryLocalization.getEnglishName(code),
+                    flagEmoji = CountryLocalization.getFlagEmoji(code),
+                    count = list.size,
+                    isArab = CountryLocalization.isArab(code),
+                )
+            }
+            .sortedByDescending { it.count }
+
+        val networks = regByNetwork.entries
+            .map { (name, list) -> com.example.data.NetworkSummary(name = name, count = list.size) }
+            .sortedByDescending { it.count }
+
+        val updatedStats = current.stats.copy(
+            totalAllChannels = regularList.size + adultList.size,
+            totalRegularChannels = regularList.size,
+            totalAdultChannels = adultList.size,
+            activeRegularCount = regularList.count { !it.isClosed },
+            closedRegularCount = regularList.count { it.isClosed },
+            categoriesCount = categories.size,
+            countriesCount = countries.size,
+            networksCount = networks.size,
+            arabChannelsCount = arabList.size,
+            arabCountriesCount = countries.count { it.isArab },
+        )
+
+        val updatedData = DirectoryData(
+            regularChannels = regularList,
+            adultChannels = adultList,
+            arabChannels = arabList,
+            channelsById = byId,
+            categories = categories,
+            adultSubCategories = adultSubCategories,
+            countries = countries,
+            countriesByCode = countries.associateBy { it.code },
+            networks = networks,
+            regularByCategory = regByCategory,
+            adultByCategory = adultByCategory,
+            regularByCountry = regByCountry,
+            regularByNetwork = regByNetwork,
+            stats = updatedStats,
+        )
+
+        val newLiveIds = streamRepository.getChannelsWithStreams()
+        _uiState.update { state ->
+            state.copy(
+                directoryState = DirectoryUiState.Ready(updatedData),
+                liveChannelIds = newLiveIds,
+            )
+        }
+
+        val top = _uiState.value.backStack.lastOrNull()
+        if (top is SubScreen.ChannelList) {
+            applyListFilter(top.source, debounce = false)
+        }
+        runGlobalSearch(debounce = false)
+
+        val notice = buildString {
+            append("تم استيراد ${entries.size} قناة وتوزيعها على الأقسام")
+            if (linkedExisting > 0) append(" ($linkedExisting رُبطت بقنوات موجودة)")
+            if (addedRegular > 0) append(" • $addedRegular جديدة")
+            if (addedAdult > 0 || hiddenAdultCount > 0) {
+                val n = maxOf(addedAdult, hiddenAdultCount)
+                append(" • $n معزولة في قسم الكبار المحمي (+18)")
+            }
+        }
+        visibleForPlayer to notice
     }
 
     private fun pushPlayerSession(session: PlayerSession) {

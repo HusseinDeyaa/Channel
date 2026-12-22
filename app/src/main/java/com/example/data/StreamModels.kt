@@ -28,6 +28,7 @@ data class StreamSource(
     val userAgent: String? = null,
     val referrer: String? = null,
     val group: String? = null,
+    val countryCode: String? = null,
     val format: StreamFormat = detectStreamFormat(url),
     val isWebPage: Boolean = false,
 )

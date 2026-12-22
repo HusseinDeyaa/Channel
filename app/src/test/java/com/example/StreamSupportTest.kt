@@ -48,4 +48,37 @@ class StreamSupportTest {
         assertEquals("Sample Sports", items[1].title)
         assertEquals(StreamFormat.DASH, items[1].format)
     }
+
+    @Test
+    fun `classifies imported IPTV entries into exact categories and isolates adult channels`() {
+        val sample = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="beinsports.qa" tvg-country="QA" group-title="رياضة",beIN Sports 1
+            https://example.com/bein.m3u8
+            #EXTINF:-1 group-title="XXX Adults",Red Channel +18
+            https://example.com/red.m3u8
+            #EXTINF:-1 group-title="قنوات للكبار",Adult Arabic Test
+            https://example.com/adult.m3u8
+            #EXTINF:-1 group-title="Movies",Cinema HD
+            https://example.com/cinema.mpd
+        """.trimIndent()
+
+        val items = M3uParser.parseText(sample)
+        assertEquals(4, items.size)
+
+        val c0 = com.example.data.IptvClassifier.classify(items[0])
+        assertEquals(false, c0.isAdult)
+        assertEquals("sports", c0.categoryKey)
+        assertEquals("QA", c0.countryCode)
+
+        val c1 = com.example.data.IptvClassifier.classify(items[1])
+        assertEquals(true, c1.isAdult)
+
+        val c2 = com.example.data.IptvClassifier.classify(items[2])
+        assertEquals(true, c2.isAdult)
+
+        val c3 = com.example.data.IptvClassifier.classify(items[3])
+        assertEquals(false, c3.isAdult)
+        assertEquals("movies", c3.categoryKey)
+    }
 }

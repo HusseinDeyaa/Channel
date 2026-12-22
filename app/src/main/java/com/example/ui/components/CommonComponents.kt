@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -87,6 +89,7 @@ import kotlin.math.roundToInt
 fun formatCount(value: Int): String =
     NumberFormat.getIntegerInstance(Locale.US).format(value)
 
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChannelCard(
     channel: Channel,
@@ -203,9 +206,10 @@ fun ChannelCard(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = "$countryFlag $countryArabic",
@@ -232,6 +236,15 @@ fun ChannelCard(
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                             modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (!hasLiveStream) {
+                        Text(
+                            text = stringResource(R.string.channel_no_stream_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (channel.isAdult) studio.adult.copy(alpha = 0.9f) else studio.amber,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.testTag("no_link_label_${channel.id}"),
                         )
                     }
                 }

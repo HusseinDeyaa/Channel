@@ -109,6 +109,7 @@
     <string name="player_open_cta">تشغيل القناة</string>
     <string name="player_live_available">بث مباشر متاح</string>
     <string name="player_live_badge">مباشر</string>
+    <string name="channel_no_stream_label">هذه القناة ليس لها رابط</string>
     <string name="player_custom_card_title">تشغيل رابط بث أو قائمة M3U</string>
     <string name="player_custom_card_subtitle">يدعم HLS (M3U8) و DASH و SmoothStreaming و RTSP و MP4 و MKV و TS و WebM والملفات المحلية</string>
     <string name="player_filter_live">بث مباشر</string>
