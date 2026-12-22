@@ -3,9 +3,6 @@
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
-  // alias(libs.plugins.google.devtools.ksp) // Not used (no Room/Moshi codegen/Hilt)
-  alias(libs.plugins.secrets)
-  // alias(libs.plugins.google.services)
 }
 
 android {
@@ -50,9 +47,7 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("debugConfig")
+      // Uses the default auto-generated debug keystore
     }
   }
   compileOptions {
@@ -70,13 +65,7 @@ android {
   }
 }
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
-}
+
 
 //googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
@@ -116,7 +105,9 @@ implementation(libs.androidx.customview)
   // implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
   implementation(libs.coil.svg)
-  implementation(libs.libvlc.all)
+  implementation(libs.libvlc.all) {
+    exclude(group = "androidx.legacy", module = "legacy-support-v4")
+  }
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:
