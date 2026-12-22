@@ -4,7 +4,13 @@ import android.content.Context
 import android.util.JsonReader
 import android.util.JsonToken
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,14 +20,93 @@ class ChannelRepository(private val context: Context) {
     @Volatile
     private var cached: DirectoryData? = null
 
-    suspend fun loadDirectory(): DirectoryData = withContext(Dispatchers.IO) {
-        cached?.let { return@withContext it }
-        val loaded = parseFromAssets()
+    private val cacheFile: File
+        get() = File(context.filesDir, CACHE_FILE_NAME)
+
+    fun hasLocalCache(): Boolean = cacheFile.exists() && cacheFile.length() > 100L
+
+    fun getLastUpdatedMillis(): Long = if (hasLocalCache()) cacheFile.lastModified() else 0L
+
+    fun clearCache() {
+        cached = null
+        runCatching {
+            if (cacheFile.exists()) cacheFile.delete()
+        }
+    }
+
+    suspend fun loadDirectory(
+        forceRefresh: Boolean = false,
+        onStatus: ((String) -> Unit)? = null,
+    ): DirectoryData = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            cached?.let { return@withContext it }
+        }
+
+        if (!forceRefresh && hasLocalCache()) {
+            onStatus?.invoke("جاري قراءة القنوات من الذاكرة المحلية…")
+            try {
+                val fromCache = FileInputStream(cacheFile).use { parseChannelsStream(it) }
+                if (fromCache.stats.totalAllChannels > 0) {
+                    cached = fromCache
+                    return@withContext fromCache
+                }
+            } catch (_: Exception) {
+                // Corrupt cache — proceed to download fresh copy
+                runCatching { cacheFile.delete() }
+            }
+        }
+
+        onStatus?.invoke("جاري تحميل القنوات مباشرة من iptv-org API…")
+        downloadToCache()
+
+        onStatus?.invoke("جاري فرز القنوات وتصنيف الأقسام والدول…")
+        val loaded = FileInputStream(cacheFile).use { parseChannelsStream(it) }
         cached = loaded
         loaded
     }
 
-    private fun parseFromAssets(): DirectoryData {
+    private fun downloadToCache() {
+        val tempFile = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
+        val conn = (URL(IPTV_ORG_CHANNELS_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 45_000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", StreamRepository.DEFAULT_USER_AGENT)
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("تعذر الاتصال بـ iptv-org (HTTP $code)")
+            }
+            conn.inputStream.use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    val buffer = ByteArray(32_768)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            }
+            if (tempFile.length() < 100L) {
+                throw IllegalStateException("الملف المستلم فارغ أو غير مكتمل")
+            }
+            if (cacheFile.exists()) cacheFile.delete()
+            if (!tempFile.renameTo(cacheFile)) {
+                tempFile.copyTo(cacheFile, overwrite = true)
+                tempFile.delete()
+            }
+        } catch (e: Exception) {
+            runCatching { tempFile.delete() }
+            throw e
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun parseChannelsStream(rawStream: InputStream): DirectoryData {
         val regularList = ArrayList<Channel>(32_000)
         val adultList = ArrayList<Channel>(400)
         val arabList = ArrayList<Channel>(1_200)
@@ -37,39 +122,40 @@ class ChannelRepository(private val context: Context) {
         var withWebsiteReg = 0
         var withNetworkReg = 0
 
-        context.assets.open(ASSET_NAME).use { rawStream ->
-            JsonReader(BufferedReader(InputStreamReader(rawStream, Charsets.UTF_8), 65_536)).use { reader ->
-                reader.beginArray()
-                while (reader.hasNext()) {
-                    val channel = readChannel(reader)
-                    byId[channel.id] = channel
+        JsonReader(BufferedReader(InputStreamReader(rawStream, Charsets.UTF_8), 65_536)).use { reader ->
+            reader.beginArray()
+            while (reader.hasNext()) {
+                val channel = readChannel(reader)
+                if (channel.id.isBlank()) continue
+                byId[channel.id] = channel
 
-                    if (channel.isAdult) {
-                        adultList.add(channel)
-                        val cats = channel.categories.ifEmpty { listOf(CategoryLocalization.UNCATEGORIZED_KEY) }
-                        for (cat in cats) {
-                            adultByCategory.getOrPut(cat) { ArrayList() }.add(channel)
-                        }
-                    } else {
-                        regularList.add(channel)
-                        if (channel.isClosed) closedReg++ else activeReg++
-                        if (channel.hasWebsite) withWebsiteReg++
-                        if (channel.hasNetwork) {
-                            withNetworkReg++
-                            regByNetwork.getOrPut(channel.network!!) { ArrayList() }.add(channel)
-                        }
-                        if (CountryLocalization.isArab(channel.country)) {
-                            arabList.add(channel)
-                        }
-                        val cats = channel.categories.ifEmpty { listOf(CategoryLocalization.UNCATEGORIZED_KEY) }
-                        for (cat in cats) {
-                            regByCategory.getOrPut(cat) { ArrayList() }.add(channel)
-                        }
+                if (channel.isAdult) {
+                    adultList.add(channel)
+                    val cats = channel.categories.ifEmpty { listOf(CategoryLocalization.UNCATEGORIZED_KEY) }
+                    for (cat in cats) {
+                        adultByCategory.getOrPut(cat) { ArrayList() }.add(channel)
+                    }
+                } else {
+                    regularList.add(channel)
+                    if (channel.isClosed) closedReg++ else activeReg++
+                    if (channel.hasWebsite) withWebsiteReg++
+                    channel.network?.takeIf { it.isNotBlank() }?.let { net ->
+                        withNetworkReg++
+                        regByNetwork.getOrPut(net) { ArrayList() }.add(channel)
+                    }
+                    if (CountryLocalization.isArab(channel.country)) {
+                        arabList.add(channel)
+                    }
+                    val cats = channel.categories.ifEmpty { listOf(CategoryLocalization.UNCATEGORIZED_KEY) }
+                    for (cat in cats) {
+                        regByCategory.getOrPut(cat) { ArrayList() }.add(channel)
+                    }
+                    if (channel.country.isNotBlank()) {
                         regByCountry.getOrPut(channel.country) { ArrayList() }.add(channel)
                     }
                 }
-                reader.endArray()
             }
+            reader.endArray()
         }
 
         val nameComparator = compareBy<Channel> { it.name.lowercase(Locale.ROOT) }
@@ -280,7 +366,8 @@ class ChannelRepository(private val context: Context) {
     }
 
     companion object {
-        const val ASSET_NAME = "channels.json"
+        const val IPTV_ORG_CHANNELS_URL = "https://iptv-org.github.io/api/channels.json"
+        const val CACHE_FILE_NAME = "channels_cache.json"
         const val ADULT_PIN = "12345"
     }
 }

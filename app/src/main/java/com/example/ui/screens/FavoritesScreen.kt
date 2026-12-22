@@ -43,6 +43,8 @@ fun FavoritesScreen(
     data: DirectoryData,
     favoriteIds: Set<String>,
     liveChannelIds: Set<String>,
+    logoUrls: Map<String, String>,
+    showLogos: Boolean,
     isAdultUnlocked: Boolean,
     onChannelClick: (Channel) -> Unit,
     onPlayChannel: (Channel) -> Unit,
@@ -86,7 +88,7 @@ fun FavoritesScreen(
             )
         }
 
-        if (hiddenAdultCount > 0) {
+        if (hiddenAdultCount > 0 && isAdultUnlocked) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -134,6 +136,8 @@ fun FavoritesScreen(
                         channel = channel,
                         isFavorite = true,
                         hasLiveStream = channel.id in liveChannelIds,
+                        logoUrl = logoUrls[channel.id],
+                        showLogo = showLogos,
                         onClick = { onChannelClick(channel) },
                         onPlayClick = { onPlayChannel(channel) },
                         onToggleFavorite = { onToggleFavorite(channel.id) },

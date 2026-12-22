@@ -14,9 +14,14 @@ import com.example.data.ChannelStatusFilter
 import com.example.data.CountryFilter
 import com.example.data.CountryLocalization
 import com.example.data.CountrySortOrder
+import com.example.data.DefaultPlayerEngine
 import com.example.data.DirectoryData
+import com.example.data.ExternalPlayerLauncher
+import com.example.data.ExternalPlayerTarget
 import com.example.data.IptvClassifier
+import com.example.data.LogoRepository
 import com.example.data.M3uParser
+import com.example.data.NetworkCacheLevel
 import com.example.data.PlayerMode
 import com.example.data.PlayerSession
 import com.example.data.PreferencesRepository
@@ -82,6 +87,15 @@ data class ChannelsAppUiState(
     val searchState: GlobalSearchState = GlobalSearchState(),
     val streamsLoadState: StreamsLoadState = StreamsLoadState.Idle,
     val liveChannelIds: Set<String> = emptySet(),
+    val logoUrls: Map<String, String> = emptyMap(),
+    val showChannelLogos: Boolean = true,
+    val defaultPlayerEngine: DefaultPlayerEngine = DefaultPlayerEngine.LIBVLC,
+    val vlcHardwareDecoding: Boolean = true,
+    val networkCacheLevel: NetworkCacheLevel = NetworkCacheLevel.BALANCED,
+    val lastSyncTimeMillis: Long = 0L,
+    val showSplash: Boolean = true,
+    val splashStatusMessage: String = "جاري الاتصال بخادم iptv-org…",
+    val isRefreshingAllData: Boolean = false,
     val showCustomStreamDialog: Boolean = false,
     val userNotice: String? = null,
 )
@@ -89,7 +103,8 @@ data class ChannelsAppUiState(
 class ChannelsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = ChannelRepository(application)
-    private val streamRepository = StreamRepository()
+    private val streamRepository = StreamRepository(application)
+    private val logoRepository = LogoRepository(application)
     private val preferences = PreferencesRepository(application)
 
     private val _uiState = MutableStateFlow(ChannelsAppUiState())
@@ -109,25 +124,154 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(favoriteIds = ids) }
             }
         }
-        loadDirectory()
+        viewModelScope.launch {
+            preferences.showChannelLogos.collect { show ->
+                _uiState.update { it.copy(showChannelLogos = show) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.defaultPlayerEngine.collect { engine ->
+                _uiState.update { it.copy(defaultPlayerEngine = engine) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.vlcHardwareDecoding.collect { hw ->
+                _uiState.update { it.copy(vlcHardwareDecoding = hw) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.networkCacheLevel.collect { level ->
+                _uiState.update { it.copy(networkCacheLevel = level) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.lastSyncTimeMillis.collect { ts ->
+                _uiState.update { it.copy(lastSyncTimeMillis = ts) }
+            }
+        }
+        loadDirectory(forceRefresh = false, fromSplash = true)
     }
 
-    fun loadDirectory() {
+    fun loadDirectory() = loadDirectory(forceRefresh = false, fromSplash = true)
+
+    fun loadDirectory(forceRefresh: Boolean = false, fromSplash: Boolean = false) {
         viewModelScope.launch {
-            _uiState.update { it.copy(directoryState = DirectoryUiState.Loading) }
+            val startTime = System.currentTimeMillis()
+            _uiState.update {
+                it.copy(
+                    directoryState = if (fromSplash || it.directoryState !is DirectoryUiState.Ready) {
+                        DirectoryUiState.Loading
+                    } else {
+                        it.directoryState
+                    },
+                    splashStatusMessage = "جاري جلب القنوات مباشرة من iptv-org API…",
+                )
+            }
             try {
-                val data = repository.loadDirectory()
+                val data = repository.loadDirectory(forceRefresh = forceRefresh) { msg ->
+                    _uiState.update { it.copy(splashStatusMessage = msg) }
+                }
+                val lastMod = repository.getLastUpdatedMillis()
+                if (lastMod > 0L) {
+                    preferences.setLastSyncTimeMillis(lastMod)
+                }
+                if (fromSplash) {
+                    _uiState.update { it.copy(splashStatusMessage = "تم تحميل ${data.stats.totalRegularChannels} قناة — جاري تجهيز الشعارات والبث…") }
+                }
+
+                // Kick off logos & streams fetch in parallel so UI appears fast
+                loadLiveStreams(forceRefresh = forceRefresh)
+                loadChannelLogos(forceRefresh = forceRefresh)
+
+                if (fromSplash) {
+                    val elapsed = System.currentTimeMillis() - startTime
+                    val minSplashMs = 1350L
+                    if (elapsed < minSplashMs) {
+                        delay(minSplashMs - elapsed)
+                    }
+                }
+
                 _uiState.update { state ->
                     state.copy(
                         directoryState = DirectoryUiState.Ready(data),
                         searchState = state.searchState.copy(results = data.regularChannels.take(150)),
+                        showSplash = false,
                     )
                 }
-                loadLiveStreams(forceRefresh = false)
             } catch (e: Exception) {
                 _uiState.update {
-                    it.copy(directoryState = DirectoryUiState.Error(e.localizedMessage ?: "خطأ في قراءة الملف"))
+                    it.copy(
+                        directoryState = DirectoryUiState.Error(
+                            e.localizedMessage ?: "تعذر جلب القنوات من iptv-org API — تأكد من اتصال الإنترنت"
+                        ),
+                        splashStatusMessage = "فشل الاتصال بالخادم",
+                    )
                 }
+            }
+        }
+    }
+
+    fun refreshAllFromApi() {
+        if (_uiState.value.isRefreshingAllData) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingAllData = true, userNotice = "جاري تحديث القنوات والشعارات والروابط من iptv-org…") }
+            try {
+                val data = repository.loadDirectory(forceRefresh = true)
+                val (chCount, _) = streamRepository.fetchLiveStreams(forceRefresh = true)
+                val logos = logoRepository.fetchLogos(forceRefresh = true)
+                preferences.setLastSyncTimeMillis(System.currentTimeMillis())
+                _uiState.update { state ->
+                    state.copy(
+                        directoryState = DirectoryUiState.Ready(data),
+                        liveChannelIds = streamRepository.getChannelsWithStreams(),
+                        streamsLoadState = StreamsLoadState.Ready(chCount, streamRepository.getChannelsWithStreams().size),
+                        logoUrls = logos,
+                        isRefreshingAllData = false,
+                        userNotice = "تم التحديث: ${data.stats.totalRegularChannels} قناة • ${logos.size} شعار • $chCount بث مباشر",
+                    )
+                }
+                val top = _uiState.value.backStack.lastOrNull()
+                if (top is SubScreen.ChannelList) {
+                    applyListFilter(top.source, debounce = false)
+                }
+                runGlobalSearch(debounce = false)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isRefreshingAllData = false,
+                        userNotice = "تعذر التحديث: ${e.localizedMessage ?: "خطأ في الشبكة"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearAllCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.clearCache()
+            logoRepository.clearCache()
+            streamRepository.clearCache()
+            preferences.setLastSyncTimeMillis(0L)
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        logoUrls = emptyMap(),
+                        liveChannelIds = emptySet(),
+                        streamsLoadState = StreamsLoadState.Idle,
+                        userNotice = "تم مسح الذاكرة المؤقتة — اضغط تحديث الكل لإعادة التحميل",
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadChannelLogos(forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val map = logoRepository.fetchLogos(forceRefresh)
+                _uiState.update { it.copy(logoUrls = map) }
+            } catch (_: Exception) {
+                // Silent fallback to monogram badges if logos.json is unreachable
             }
         }
     }
@@ -167,6 +311,20 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val streams = streamRepository.getStreamsForChannel(channel.id)
+        val defaultEngine = _uiState.value.defaultPlayerEngine
+        if (streams.isNotEmpty() && (defaultEngine == DefaultPlayerEngine.EXTERNAL_VLC || defaultEngine == DefaultPlayerEngine.EXTERNAL_MX)) {
+            val target = if (defaultEngine == DefaultPlayerEngine.EXTERNAL_VLC) {
+                ExternalPlayerTarget.VLC
+            } else {
+                ExternalPlayerTarget.MX_PLAYER
+            }
+            val launched = ExternalPlayerLauncher.launch(getApplication(), streams.first(), target)
+            if (launched) {
+                _uiState.update { it.copy(selectedChannel = null) }
+                return
+            }
+        }
+
         val countryName = CountryLocalization.getArabicName(channel.country)
         val primaryCat = channel.categories.firstOrNull()?.let { CategoryLocalization.getArabicName(it) }
         val subtitle = listOfNotNull(countryName, primaryCat, channel.network).joinToString(" • ")
@@ -696,6 +854,46 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
 
     fun openNetworksDirectory() {
         _uiState.update { it.copy(backStack = it.backStack + SubScreen.Networks) }
+    }
+
+    fun openSettings() {
+        _uiState.update { state ->
+            if (state.backStack.lastOrNull() is SubScreen.Settings) state
+            else state.copy(backStack = state.backStack + SubScreen.Settings)
+        }
+    }
+
+    fun setShowChannelLogos(show: Boolean) {
+        viewModelScope.launch { preferences.setShowChannelLogos(show) }
+    }
+
+    fun setDefaultPlayerEngine(engine: DefaultPlayerEngine) {
+        viewModelScope.launch { preferences.setDefaultPlayerEngine(engine) }
+    }
+
+    fun setVlcHardwareDecoding(enabled: Boolean) {
+        viewModelScope.launch { preferences.setVlcHardwareDecoding(enabled) }
+    }
+
+    fun setNetworkCacheLevel(level: NetworkCacheLevel) {
+        viewModelScope.launch { preferences.setNetworkCacheLevel(level) }
+    }
+
+    fun toggleAdultFromSettings(enable: Boolean) {
+        if (enable) {
+            if (!_uiState.value.isAdultUnlocked) {
+                _uiState.update {
+                    it.copy(
+                        showPinDialog = true,
+                        pinError = false,
+                        openAdultAfterUnlock = false,
+                    )
+                }
+            }
+        } else {
+            lockAdultSection()
+            _uiState.update { it.copy(userNotice = "تم إخفاء وقفل قسم قنوات الكبار") }
+        }
     }
 
     fun requestOpenAdultSection() {

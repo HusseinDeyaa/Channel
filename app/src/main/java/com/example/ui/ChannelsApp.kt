@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,13 +18,11 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -33,10 +32,12 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,13 +45,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.AppTab
 import com.example.data.SubScreen
-import android.widget.Toast
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
 import com.example.ui.components.ChannelDetailSheet
 import com.example.ui.components.CustomStreamDialog
-import com.example.ui.components.EmptyStateView
-import com.example.ui.components.LoadingStudioView
 import com.example.ui.components.PinLockDialog
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.ChannelListScreen
@@ -60,6 +56,8 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NetworksScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.MyApplicationTheme
 
 private data class NavTabItem(
@@ -91,117 +89,101 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
     }
 
     val isPlayerOpen = state.backStack.lastOrNull() is SubScreen.Player
+    val showSplashOverlay = state.showSplash || state.directoryState !is DirectoryUiState.Ready
 
     MyApplicationTheme(darkTheme = state.isDarkTheme) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 700.dp
+        Crossfade(
+            targetState = showSplashOverlay,
+            label = "splash_to_app",
+        ) { inSplash ->
+            if (inSplash) {
+                val errorMsg = (state.directoryState as? DirectoryUiState.Error)?.message
+                SplashScreen(
+                    statusMessage = state.splashStatusMessage,
+                    errorMessage = errorMsg,
+                    onRetry = { viewModel.loadDirectory(forceRefresh = true, fromSplash = true) },
+                )
+            } else {
+                val dir = state.directoryState as DirectoryUiState.Ready
+                val data = dir.data
 
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                bottomBar = {
-                    if (!useRail && state.backStack.isEmpty() && state.directoryState is DirectoryUiState.Ready) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                        ) {
-                            navItems.forEach { item ->
-                                val selected = state.activeTab == item.tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(item.tab) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                            contentDescription = stringResource(item.labelRes),
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = stringResource(item.labelRes),
-                                            maxLines = 1,
-                                        )
-                                    },
-                                    modifier = Modifier.testTag(item.testTag),
-                                )
-                            }
-                        }
-                    }
-                },
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                ) {
-                    if (useRail && !isPlayerOpen && state.directoryState is DirectoryUiState.Ready) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxHeight(),
-                        ) {
-                            Spacer(modifier = Modifier.weight(1f))
-                            navItems.forEach { item ->
-                                val selected = state.activeTab == item.tab && state.backStack.isEmpty()
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(item.tab) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                            contentDescription = stringResource(item.labelRes),
-                                        )
-                                    },
-                                    label = { Text(stringResource(item.labelRes)) },
-                                    modifier = Modifier.testTag(item.testTag),
-                                )
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useRail = maxWidth >= 700.dp
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        Box(
+                    Scaffold(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        bottomBar = {
+                            if (!useRail && state.backStack.isEmpty()) {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp,
+                                ) {
+                                    navItems.forEach { item ->
+                                        val selected = state.activeTab == item.tab
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { viewModel.selectTab(item.tab) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                    contentDescription = stringResource(item.labelRes),
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(item.labelRes),
+                                                    maxLines = 1,
+                                                )
+                                            },
+                                            modifier = Modifier.testTag(item.testTag),
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    ) { innerPadding ->
+                        Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .widthIn(max = 960.dp),
+                                .padding(innerPadding),
                         ) {
-                            when (val dir = state.directoryState) {
-                                DirectoryUiState.Loading -> {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        LoadingStudioView()
+                            if (useRail && !isPlayerOpen) {
+                                NavigationRail(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxHeight(),
+                                ) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    navItems.forEach { item ->
+                                        val selected = state.activeTab == item.tab && state.backStack.isEmpty()
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { viewModel.selectTab(item.tab) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                    contentDescription = stringResource(item.labelRes),
+                                                )
+                                            },
+                                            label = { Text(stringResource(item.labelRes)) },
+                                            modifier = Modifier.testTag(item.testTag),
+                                        )
                                     }
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
+                            }
 
-                                is DirectoryUiState.Error -> {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        androidx.compose.foundation.layout.Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                        ) {
-                                            EmptyStateView(
-                                                icon = Icons.Rounded.ErrorOutline,
-                                                title = stringResource(R.string.loading_error),
-                                                subtitle = dir.message,
-                                            )
-                                            Button(onClick = viewModel::loadDirectory) {
-                                                Text(stringResource(R.string.retry))
-                                            }
-                                        }
-                                    }
-                                }
-
-                                is DirectoryUiState.Ready -> {
-                                    val data = dir.data
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .widthIn(max = 960.dp),
+                                ) {
                                     val topSubScreen = state.backStack.lastOrNull()
 
                                     if (topSubScreen != null) {
@@ -213,6 +195,8 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     adultSubCategories = data.adultSubCategories,
                                                     favoriteIds = state.favoriteIds,
                                                     liveChannelIds = state.liveChannelIds,
+                                                    logoUrls = state.logoUrls,
+                                                    showLogos = state.showChannelLogos,
                                                     onBack = { viewModel.navigateBack() },
                                                     onQueryChange = viewModel::updateListQuery,
                                                     onStatusFilterChange = viewModel::updateListStatusFilter,
@@ -235,12 +219,45 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                 )
                                             }
 
+                                            SubScreen.Settings -> {
+                                                SettingsScreen(
+                                                    isDarkTheme = state.isDarkTheme,
+                                                    isAdultUnlocked = state.isAdultUnlocked,
+                                                    adultChannelsCount = data.stats.totalAdultChannels,
+                                                    totalChannelsCount = data.stats.totalRegularChannels,
+                                                    logosCount = state.logoUrls.size,
+                                                    liveChannelsCount = state.liveChannelIds.size,
+                                                    showChannelLogos = state.showChannelLogos,
+                                                    defaultEngine = state.defaultPlayerEngine,
+                                                    vlcHardwareDecoding = state.vlcHardwareDecoding,
+                                                    networkCacheLevel = state.networkCacheLevel,
+                                                    lastSyncTimeMillis = state.lastSyncTimeMillis,
+                                                    isRefreshing = state.isRefreshingAllData,
+                                                    onBack = { viewModel.navigateBack() },
+                                                    onToggleTheme = viewModel::toggleTheme,
+                                                    onToggleAdultEnabled = viewModel::toggleAdultFromSettings,
+                                                    onOpenAdultSection = viewModel::requestOpenAdultSection,
+                                                    onToggleShowLogos = viewModel::setShowChannelLogos,
+                                                    onSelectDefaultEngine = viewModel::setDefaultPlayerEngine,
+                                                    onToggleVlcHwDecoding = viewModel::setVlcHardwareDecoding,
+                                                    onSelectCacheLevel = viewModel::setNetworkCacheLevel,
+                                                    onRefreshAllData = viewModel::refreshAllFromApi,
+                                                    onClearCache = viewModel::clearAllCache,
+                                                    onOpenCustomStreamDialog = viewModel::openCustomStreamDialog,
+                                                )
+                                            }
+
                                             is SubScreen.Player -> {
                                                 PlayerScreen(
                                                     session = topSubScreen.session,
                                                     relatedChannels = viewModel.getRelatedChannels(topSubScreen.session.channel),
                                                     favoriteIds = state.favoriteIds,
                                                     liveChannelIds = state.liveChannelIds,
+                                                    logoUrls = state.logoUrls,
+                                                    showLogos = state.showChannelLogos,
+                                                    defaultEngine = state.defaultPlayerEngine,
+                                                    vlcHardwareDecoding = state.vlcHardwareDecoding,
+                                                    networkCachingMs = state.networkCacheLevel.cachingMs,
                                                     onBack = { viewModel.navigateBack() },
                                                     onSelectStreamIndex = viewModel::selectPlayerStreamIndex,
                                                     onOpenCustomStreamDialog = viewModel::openCustomStreamDialog,
@@ -261,6 +278,7 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     isAdultUnlocked = state.isAdultUnlocked,
                                                     streamsLoadState = state.streamsLoadState,
                                                     onToggleTheme = viewModel::toggleTheme,
+                                                    onOpenSettings = viewModel::openSettings,
                                                     onSearchBarClick = { viewModel.selectTab(AppTab.SEARCH) },
                                                     onOpenCustomStreamDialog = viewModel::openCustomStreamDialog,
                                                     onOpenLiveChannels = viewModel::openLiveChannels,
@@ -283,6 +301,7 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     onOpenCategory = viewModel::openCategory,
                                                     onOpenAdultSection = viewModel::requestOpenAdultSection,
                                                     onLockAdultSection = viewModel::lockAdultSection,
+                                                    onOpenSettings = viewModel::openSettings,
                                                 )
 
                                                 AppTab.COUNTRIES -> CountriesScreen(
@@ -302,6 +321,8 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     isAdultUnlocked = state.isAdultUnlocked,
                                                     favoriteIds = state.favoriteIds,
                                                     liveChannelIds = state.liveChannelIds,
+                                                    logoUrls = state.logoUrls,
+                                                    showLogos = state.showChannelLogos,
                                                     onQueryChange = viewModel::updateGlobalSearchQuery,
                                                     onCategoryChange = viewModel::updateGlobalSearchCategory,
                                                     onStatusChange = viewModel::updateGlobalSearchStatus,
@@ -315,6 +336,8 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     data = data,
                                                     favoriteIds = state.favoriteIds,
                                                     liveChannelIds = state.liveChannelIds,
+                                                    logoUrls = state.logoUrls,
+                                                    showLogos = state.showChannelLogos,
                                                     isAdultUnlocked = state.isAdultUnlocked,
                                                     onChannelClick = viewModel::selectChannel,
                                                     onPlayChannel = viewModel::playChannel,
@@ -328,45 +351,46 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                             }
                         }
                     }
+
+                    // Password / PIN Gate Dialog for Adult (+18) Section
+                    if (state.showPinDialog) {
+                        PinLockDialog(
+                            isError = state.pinError,
+                            onSubmitPin = viewModel::submitAdultPin,
+                            onDismiss = viewModel::dismissPinDialog,
+                        )
+                    }
+
+                    // Channel Detail Modal Bottom Sheet
+                    val selected = state.selectedChannel
+                    if (selected != null) {
+                        val replacementExists = selected.replacedBy?.let { data.channelsById.containsKey(it) } == true
+                        ChannelDetailSheet(
+                            channel = selected,
+                            isFavorite = selected.id in state.favoriteIds,
+                            liveStreamCount = viewModel.getStreamCountForChannel(selected.id),
+                            logoUrl = state.logoUrls[selected.id],
+                            showLogo = state.showChannelLogos,
+                            replacementExists = replacementExists,
+                            onDismiss = viewModel::dismissChannelDetail,
+                            onPlayClick = { viewModel.playChannel(selected) },
+                            onToggleFavorite = { viewModel.toggleFavorite(selected.id) },
+                            onCategoryClick = viewModel::openCategoryFromDetail,
+                            onCountryClick = viewModel::openCountryFromDetail,
+                            onNetworkClick = viewModel::openNetworkFromDetail,
+                            onReplacementClick = viewModel::openChannelById,
+                        )
+                    }
+
+                    // Custom Stream URL / M3U Playlist Dialog
+                    if (state.showCustomStreamDialog) {
+                        CustomStreamDialog(
+                            onSubmitUrl = viewModel::playCustomStreamUrl,
+                            onPickLocalUri = viewModel::playLocalUri,
+                            onDismiss = viewModel::dismissCustomStreamDialog,
+                        )
+                    }
                 }
-            }
-
-            // Password / PIN Gate Dialog for Adult (+18) Section
-            if (state.showPinDialog) {
-                PinLockDialog(
-                    isError = state.pinError,
-                    onSubmitPin = viewModel::submitAdultPin,
-                    onDismiss = viewModel::dismissPinDialog,
-                )
-            }
-
-            // Channel Detail Modal Bottom Sheet
-            val selected = state.selectedChannel
-            val data = (state.directoryState as? DirectoryUiState.Ready)?.data
-            if (selected != null && data != null) {
-                val replacementExists = selected.replacedBy?.let { data.channelsById.containsKey(it) } == true
-                ChannelDetailSheet(
-                    channel = selected,
-                    isFavorite = selected.id in state.favoriteIds,
-                    liveStreamCount = viewModel.getStreamCountForChannel(selected.id),
-                    replacementExists = replacementExists,
-                    onDismiss = viewModel::dismissChannelDetail,
-                    onPlayClick = { viewModel.playChannel(selected) },
-                    onToggleFavorite = { viewModel.toggleFavorite(selected.id) },
-                    onCategoryClick = viewModel::openCategoryFromDetail,
-                    onCountryClick = viewModel::openCountryFromDetail,
-                    onNetworkClick = viewModel::openNetworkFromDetail,
-                    onReplacementClick = viewModel::openChannelById,
-                )
-            }
-
-            // Custom Stream URL / M3U Playlist Dialog
-            if (state.showCustomStreamDialog) {
-                CustomStreamDialog(
-                    onSubmitUrl = viewModel::playCustomStreamUrl,
-                    onPickLocalUri = viewModel::playLocalUri,
-                    onDismiss = viewModel::dismissCustomStreamDialog,
-                )
             }
         }
     }

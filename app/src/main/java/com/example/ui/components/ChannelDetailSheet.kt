@@ -78,6 +78,8 @@ fun ChannelDetailSheet(
     channel: Channel,
     isFavorite: Boolean,
     liveStreamCount: Int,
+    logoUrl: String? = null,
+    showLogo: Boolean = true,
     replacementExists: Boolean,
     onDismiss: () -> Unit,
     onPlayClick: () -> Unit,
@@ -114,23 +116,14 @@ fun ChannelDetailSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            if (channel.isAdult) studio.adultContainer
-                            else MaterialTheme.colorScheme.primaryContainer
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = channel.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "T",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = if (channel.isAdult) studio.adult else MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                ChannelLogoBadge(
+                    name = channel.name,
+                    logoUrl = logoUrl,
+                    showLogo = showLogo,
+                    accent = if (channel.isAdult) studio.adult else MaterialTheme.colorScheme.primary,
+                    sizeDp = 56.dp,
+                    cornerDp = 16.dp,
+                )
 
                 Spacer(modifier = Modifier.width(14.dp))
 

@@ -118,6 +118,7 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.AspectRatioMode
 import com.example.data.Channel
+import com.example.data.DefaultPlayerEngine
 import com.example.data.ExternalPlayerLauncher
 import com.example.data.ExternalPlayerTarget
 import com.example.data.PlayerMode
@@ -125,10 +126,19 @@ import com.example.data.PlayerSession
 import com.example.data.StreamFormat
 import com.example.data.StreamRepository
 import com.example.ui.components.ChannelCard
+import com.example.ui.components.ChannelLogoBadge
+import com.example.ui.components.LibVlcController
+import com.example.ui.components.LibVlcPlayerView
 import com.example.ui.components.PlayerTrackSheet
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.LocalStudioColors
 import kotlinx.coroutines.delay
+
+private enum class EmbeddedEngine {
+    LIBVLC,
+    EXOPLAYER,
+    EXOPLAYER_VLC_UA,
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -137,6 +147,11 @@ fun PlayerScreen(
     relatedChannels: List<Channel>,
     favoriteIds: Set<String>,
     liveChannelIds: Set<String>,
+    logoUrls: Map<String, String>,
+    showLogos: Boolean,
+    defaultEngine: DefaultPlayerEngine,
+    vlcHardwareDecoding: Boolean,
+    networkCachingMs: Int,
     onBack: () -> Unit,
     onSelectStreamIndex: (Int) -> Unit,
     onOpenCustomStreamDialog: () -> Unit,
@@ -176,10 +191,25 @@ fun PlayerScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // WebView error / retry state
+    // WebView / LibVLC / engine state
     var webErrorText by remember(effectiveWebUrl) { mutableStateOf<String?>(null) }
     var webReloadToken by remember { mutableLongStateOf(0L) }
-    var useVlcUserAgent by remember(activeStream?.url) { mutableStateOf(false) }
+    var vlcReloadToken by remember { mutableLongStateOf(0L) }
+    var libVlcController by remember { mutableStateOf<LibVlcController?>(null) }
+    var selectedEngine by remember(activeStream?.url, defaultEngine) {
+        mutableStateOf(
+            when (defaultEngine) {
+                DefaultPlayerEngine.EXOPLAYER -> EmbeddedEngine.EXOPLAYER
+                DefaultPlayerEngine.EXOPLAYER_VLC_UA -> EmbeddedEngine.EXOPLAYER_VLC_UA
+                DefaultPlayerEngine.LIBVLC,
+                DefaultPlayerEngine.EXTERNAL_VLC,
+                DefaultPlayerEngine.EXTERNAL_MX,
+                -> EmbeddedEngine.LIBVLC
+            }
+        )
+    }
+    val useLibVlc = selectedEngine == EmbeddedEngine.LIBVLC
+    val useVlcUserAgent = selectedEngine == EmbeddedEngine.EXOPLAYER_VLC_UA
 
     val showDockedHeader = !isFullscreen && (mode == PlayerMode.WEB || !hasPlayableVideo)
 
@@ -216,11 +246,12 @@ fun PlayerScreen(
         }
     }
 
-    // Build ExoPlayer tuned for universal IPTV/media playback
+    // Build ExoPlayer tuned for universal IPTV/media playback (used when Exo engine is selected)
     val exoPlayer = remember(activeStream?.url, activeStream?.userAgent, activeStream?.referrer, useVlcUserAgent) {
+        val streamUa = activeStream?.userAgent?.takeIf { it.isNotBlank() }
         val resolvedUa = when {
             useVlcUserAgent -> ExternalPlayerLauncher.VLC_USER_AGENT
-            !activeStream?.userAgent.isNullOrBlank() -> activeStream!!.userAgent!!
+            streamUa != null -> streamUa
             else -> StreamRepository.DEFAULT_USER_AGENT
         }
         val httpFactory = DefaultHttpDataSource.Factory()
@@ -271,6 +302,7 @@ fun PlayerScreen(
     DisposableEffect(exoPlayer, lifecycleOwner) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (useLibVlc) return
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     errorMessage = null
@@ -280,10 +312,11 @@ fun PlayerScreen(
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
+                if (!useLibVlc) isPlaying = playing
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (useLibVlc) return
                 isBuffering = false
                 errorMessage = humanReadablePlaybackError(error)
                 showControls = true
@@ -294,7 +327,7 @@ fun PlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> exoPlayer.pause()
-                Lifecycle.Event.ON_START -> if (mode == PlayerMode.VIDEO && hasPlayableVideo) {
+                Lifecycle.Event.ON_START -> if (mode == PlayerMode.VIDEO && hasPlayableVideo && !useLibVlc) {
                     exoPlayer.playWhenReady = true
                 }
                 else -> Unit
@@ -309,9 +342,9 @@ fun PlayerScreen(
         }
     }
 
-    // Load active stream into ExoPlayer
-    LaunchedEffect(exoPlayer, activeStream?.url, mode) {
-        if (mode == PlayerMode.VIDEO && hasPlayableVideo && activeStream != null) {
+    // Load active stream into ExoPlayer only when Exo engine is active
+    LaunchedEffect(exoPlayer, activeStream?.url, mode, useLibVlc) {
+        if (mode == PlayerMode.VIDEO && hasPlayableVideo && activeStream != null && !useLibVlc) {
             errorMessage = null
             isBuffering = true
             val mediaItemBuilder = MediaItem.Builder()
@@ -325,13 +358,13 @@ fun PlayerScreen(
             exoPlayer.playWhenReady = true
         } else {
             exoPlayer.pause()
-            isBuffering = false
+            if (mode != PlayerMode.VIDEO || !hasPlayableVideo) isBuffering = false
         }
     }
 
-    // Poll progress for VOD / seekable streams
-    LaunchedEffect(exoPlayer, isPlaying, mode) {
-        while (isPlaying && mode == PlayerMode.VIDEO) {
+    // Poll progress for ExoPlayer VOD / seekable streams
+    LaunchedEffect(exoPlayer, isPlaying, mode, useLibVlc) {
+        while (isPlaying && mode == PlayerMode.VIDEO && !useLibVlc) {
             positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isLive = exoPlayer.isCurrentMediaItemLive
@@ -415,6 +448,33 @@ fun PlayerScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                }
+
+                hasPlayableVideo && activeStream != null && useLibVlc -> {
+                    LibVlcPlayerView(
+                        stream = activeStream,
+                        aspectMode = aspectMode,
+                        playbackSpeed = playbackSpeed,
+                        hardwareDecoding = vlcHardwareDecoding,
+                        networkCachingMs = networkCachingMs,
+                        reloadToken = vlcReloadToken,
+                        onControllerReady = { libVlcController = it },
+                        onStateChanged = { playing, buffering ->
+                            isPlaying = playing
+                            isBuffering = buffering
+                            if (playing) errorMessage = null
+                        },
+                        onProgressChanged = { pos, dur, live ->
+                            positionMs = pos
+                            durationMs = dur
+                            isLive = live
+                        },
+                        onError = { err ->
+                            errorMessage = err
+                            showControls = true
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
 
                 hasPlayableVideo && activeStream != null -> {
@@ -501,48 +561,59 @@ fun PlayerScreen(
                             textAlign = TextAlign.Center,
                             maxLines = 3,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    errorMessage = null
-                                    exoPlayer.prepare()
-                                    exoPlayer.playWhenReady = true
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.player_retry))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                Button(
+                                    onClick = {
+                                        errorMessage = null
+                                        if (useLibVlc) {
+                                            vlcReloadToken++
+                                        } else {
+                                            exoPlayer.prepare()
+                                            exoPlayer.playWhenReady = true
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(stringResource(R.string.player_retry))
+                                }
                             }
-                            if (!useVlcUserAgent) {
+                            item {
                                 OutlinedButton(
                                     onClick = {
                                         errorMessage = null
-                                        useVlcUserAgent = true
+                                        selectedEngine = if (useLibVlc) EmbeddedEngine.EXOPLAYER else EmbeddedEngine.LIBVLC
                                     },
                                     shape = RoundedCornerShape(12.dp),
                                 ) {
-                                    Text("وضع VLC", color = Color.White)
+                                    Text(if (useLibVlc) "تجربة ExoPlayer" else "تجربة LibVLC", color = Color.White)
                                 }
-                            } else if (activeStream != null) {
-                                OutlinedButton(
-                                    onClick = {
-                                        ExternalPlayerLauncher.launch(context, activeStream, ExternalPlayerTarget.VLC)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                ) {
-                                    Text("فتح بـ VLC", color = Color.White)
+                            }
+                            if (activeStream != null) {
+                                item {
+                                    OutlinedButton(
+                                        onClick = {
+                                            ExternalPlayerLauncher.launch(context, activeStream, ExternalPlayerTarget.VLC)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) {
+                                        Text("فتح بـ VLC", color = Color.White)
+                                    }
                                 }
                             }
                             if (session.streams.size > 1) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val next = (session.activeStreamIndex + 1) % session.streams.size
-                                        onSelectStreamIndex(next)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                ) {
-                                    Text(stringResource(R.string.player_next_server), color = Color.White)
+                                item {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val next = (session.activeStreamIndex + 1) % session.streams.size
+                                            onSelectStreamIndex(next)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) {
+                                        Text(stringResource(R.string.player_next_server), color = Color.White)
+                                    }
                                 }
                             }
                         }
@@ -596,7 +667,11 @@ fun PlayerScreen(
                             ) {
                                 if (!isLive && durationMs > 0L) {
                                     IconButton(
-                                        onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                                        onClick = {
+                                            val target = (positionMs - 10_000L).coerceAtLeast(0L)
+                                            positionMs = target
+                                            if (useLibVlc) libVlcController?.seekTo(target) else exoPlayer.seekTo(target)
+                                        },
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Replay10,
@@ -613,7 +688,11 @@ fun PlayerScreen(
                                         .clip(CircleShape)
                                         .testTag("player_play_pause_btn")
                                         .clickable {
-                                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                            if (useLibVlc) {
+                                                libVlcController?.togglePlayPause()
+                                            } else {
+                                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                            }
                                         },
                                     shape = CircleShape,
                                     color = Color.Black.copy(alpha = 0.58f),
@@ -631,7 +710,11 @@ fun PlayerScreen(
 
                                 if (!isLive && durationMs > 0L) {
                                     IconButton(
-                                        onClick = { exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs)) },
+                                        onClick = {
+                                            val target = (positionMs + 10_000L).coerceAtMost(durationMs)
+                                            positionMs = target
+                                            if (useLibVlc) libVlcController?.seekTo(target) else exoPlayer.seekTo(target)
+                                        },
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Forward10,
@@ -684,7 +767,7 @@ fun PlayerScreen(
                                         onValueChange = { frac ->
                                             val target = (frac * durationMs).toLong()
                                             positionMs = target
-                                            exoPlayer.seekTo(target)
+                                            if (useLibVlc) libVlcController?.seekTo(target) else exoPlayer.seekTo(target)
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = SliderDefaults.colors(
@@ -731,6 +814,17 @@ fun PlayerScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                session.channel?.let { ch ->
+                                    ChannelLogoBadge(
+                                        name = ch.name,
+                                        logoUrl = logoUrls[ch.id],
+                                        showLogo = showLogos,
+                                        accent = if (ch.isAdult) studio.adult else MaterialTheme.colorScheme.primary,
+                                        sizeDp = 44.dp,
+                                        cornerDp = 12.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = session.title,
@@ -810,30 +904,48 @@ fun PlayerScreen(
                                 )
                             }
 
-                            // External specialized players bar (ExoPlayer / VLC / MX Player / Other)
+                            // Embedded LibVLC / ExoPlayer + External specialized players bar
                             if (activeStream != null && !activeStream.isWebPage) {
                                 Text(
-                                    text = "المشغل: ExoPlayer الداخلي أو فتح مباشر في مشغل M3U خارجي",
+                                    text = "محرك التشغيل: LibVLC المدمج (الاحترافي) • ExoPlayer • مشغلات خارجية",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     item {
                                         FilterChip(
-                                            selected = !useVlcUserAgent,
+                                            selected = selectedEngine == EmbeddedEngine.LIBVLC && mode == PlayerMode.VIDEO,
                                             onClick = {
                                                 mode = PlayerMode.VIDEO
-                                                useVlcUserAgent = false
+                                                errorMessage = null
+                                                selectedEngine = EmbeddedEngine.LIBVLC
+                                            },
+                                            label = { Text("LibVLC (مدمج)") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = studio.activeContainer,
+                                                selectedLabelColor = studio.active,
+                                            ),
+                                            modifier = Modifier.testTag("engine_libvlc_btn"),
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = selectedEngine == EmbeddedEngine.EXOPLAYER && mode == PlayerMode.VIDEO,
+                                            onClick = {
+                                                mode = PlayerMode.VIDEO
+                                                errorMessage = null
+                                                selectedEngine = EmbeddedEngine.EXOPLAYER
                                             },
                                             label = { Text("ExoPlayer") },
                                         )
                                     }
                                     item {
                                         FilterChip(
-                                            selected = useVlcUserAgent,
+                                            selected = selectedEngine == EmbeddedEngine.EXOPLAYER_VLC_UA && mode == PlayerMode.VIDEO,
                                             onClick = {
                                                 mode = PlayerMode.VIDEO
-                                                useVlcUserAgent = true
+                                                errorMessage = null
+                                                selectedEngine = EmbeddedEngine.EXOPLAYER_VLC_UA
                                             },
                                             label = { Text("Exo (هوية VLC)") },
                                         )
@@ -993,6 +1105,8 @@ fun PlayerScreen(
                             channel = related,
                             isFavorite = related.id in favoriteIds,
                             hasLiveStream = hasLive,
+                            logoUrl = logoUrls[related.id],
+                            showLogo = showLogos,
                             onClick = { onPlayRelatedChannel(related) },
                             onPlayClick = if (hasLive) {
                                 { onPlayRelatedChannel(related) }
@@ -1006,16 +1120,94 @@ fun PlayerScreen(
     }
 
     if (showTrackSheet) {
-        PlayerTrackSheet(
-            player = exoPlayer,
-            currentSpeed = playbackSpeed,
-            onSpeedSelected = { speed ->
-                playbackSpeed = speed
-                exoPlayer.setPlaybackSpeed(speed)
-            },
-            onDismiss = { showTrackSheet = false },
-        )
+        if (useLibVlc) {
+            LibVlcTrackDialog(
+                controller = libVlcController,
+                currentSpeed = playbackSpeed,
+                onSpeedSelected = { speed ->
+                    playbackSpeed = speed
+                    libVlcController?.setRate(speed)
+                },
+                onDismiss = { showTrackSheet = false },
+            )
+        } else {
+            PlayerTrackSheet(
+                player = exoPlayer,
+                currentSpeed = playbackSpeed,
+                onSpeedSelected = { speed ->
+                    playbackSpeed = speed
+                    exoPlayer.setPlaybackSpeed(speed)
+                },
+                onDismiss = { showTrackSheet = false },
+            )
+        }
     }
+}
+
+@Composable
+private fun LibVlcTrackDialog(
+    controller: LibVlcController?,
+    currentSpeed: Float,
+    onSpeedSelected: (Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val audioTracks = remember(controller) { controller?.getAudioTracks().orEmpty() }
+    val subTracks = remember(controller) { controller?.getSubtitleTracks().orEmpty() }
+    val currentAudio = remember(controller) { controller?.getCurrentAudioTrackId() ?: -1 }
+    val currentSub = remember(controller) { controller?.getCurrentSubtitleTrackId() ?: -1 }
+    val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إعدادات LibVLC (الصوت والترجمة والسرعة)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("السرعة", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(speeds) { speed ->
+                        FilterChip(
+                            selected = speed == currentSpeed,
+                            onClick = { onSpeedSelected(speed) },
+                            label = { Text("${speed}x") },
+                        )
+                    }
+                }
+                if (audioTracks.isNotEmpty()) {
+                    Text("المسار الصوتي", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(audioTracks, key = { it.id }) { track ->
+                            FilterChip(
+                                selected = track.id == currentAudio,
+                                onClick = {
+                                    controller?.setAudioTrack(track.id)
+                                    onDismiss()
+                                },
+                                label = { Text(track.name) },
+                            )
+                        }
+                    }
+                }
+                if (subTracks.isNotEmpty()) {
+                    Text("الترجمة", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(subTracks, key = { it.id }) { track ->
+                            FilterChip(
+                                selected = track.id == currentSub,
+                                onClick = {
+                                    controller?.setSubtitleTrack(track.id)
+                                    onDismiss()
+                                },
+                                label = { Text(track.name) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("تم") }
+        },
+    )
 }
 
 @Composable

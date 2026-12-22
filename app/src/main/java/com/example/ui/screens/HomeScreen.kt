@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -69,6 +70,7 @@ fun HomeScreen(
     isAdultUnlocked: Boolean,
     streamsLoadState: StreamsLoadState,
     onToggleTheme: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSearchBarClick: () -> Unit,
     onOpenCustomStreamDialog: () -> Unit,
     onOpenLiveChannels: () -> Unit,
@@ -137,24 +139,38 @@ fun HomeScreen(
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                 )
+                                val visibleCount = if (isAdultUnlocked) stats.totalAllChannels else stats.totalRegularChannels
                                 Text(
-                                    text = "${formatCount(stats.totalAllChannels)} قناة • ${stats.categoriesCount} قسماً • ${stats.countriesCount} دولة",
+                                    text = "${formatCount(visibleCount)} قناة • ${stats.categoriesCount} قسماً • ${stats.countriesCount} دولة",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White.copy(alpha = 0.8f),
                                 )
                             }
                         }
 
-                        IconButton(
-                            onClick = onToggleTheme,
-                            modifier = Modifier.testTag("theme_toggle_btn"),
-                        ) {
-                            Icon(
-                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = stringResource(R.string.cd_toggle_theme),
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp),
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onOpenSettings,
+                                modifier = Modifier.testTag("home_settings_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = stringResource(R.string.cd_settings),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = onToggleTheme,
+                                modifier = Modifier.testTag("theme_toggle_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = stringResource(R.string.cd_toggle_theme),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                     }
 
@@ -465,14 +481,16 @@ fun HomeScreen(
             }
         }
 
-        // Dedicated Protected Adult Section Card (+18)
-        item {
-            AdultLockedSectionCard(
-                adultCount = stats.totalAdultChannels,
-                isUnlocked = isAdultUnlocked,
-                onClick = onOpenAdultSection,
-                onLockClick = if (isAdultUnlocked) onLockAdultSection else null,
-            )
+        // Dedicated Adult Section Card (+18) — hidden until enabled via Settings + PIN
+        if (isAdultUnlocked) {
+            item {
+                AdultLockedSectionCard(
+                    adultCount = stats.totalAdultChannels,
+                    isUnlocked = true,
+                    onClick = onOpenAdultSection,
+                    onLockClick = onLockAdultSection,
+                )
+            }
         }
     }
 }

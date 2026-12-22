@@ -109,9 +109,14 @@
     <string name="player_open_cta">تشغيل القناة</string>
     <string name="player_live_available">بث مباشر متاح</string>
     <string name="player_live_badge">مباشر</string>
+    <string name="channel_working_label">هذه القناة تعمل</string>
     <string name="channel_no_stream_label">هذه القناة ليس لها رابط</string>
+    <string name="splash_subtitle">بوابة القنوات العالمية المباشرة — يتم جلب البيانات مباشرة من iptv-org</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_subtitle">التحكم بالمشغل، شعارات القنوات، المظهر وحماية المحتوى</string>
+    <string name="cd_settings">الإعدادات</string>
     <string name="player_custom_card_title">تشغيل رابط بث أو قائمة M3U</string>
-    <string name="player_custom_card_subtitle">يدعم HLS (M3U8) و DASH و SmoothStreaming و RTSP و MP4 و MKV و TS و WebM والملفات المحلية</string>
+    <string name="player_custom_card_subtitle">يدعم HLS (M3U8) و DASH و RTSP و RTMP و TS و MP4 و MKV و FLV و WebM والملفات المحلية</string>
     <string name="player_filter_live">بث مباشر</string>
     <string name="player_streams_loading">جاري جلب روابط البث المباشر…</string>
     <string name="player_streams_ready">%d قناة لها بث مباشر جاهز</string>
@@ -145,7 +150,7 @@
     <string name="player_enter_url">رابط مخصص</string>
 
     <string name="custom_stream_title">تشغيل رابط بث أو ملف</string>
-    <string name="custom_stream_subtitle">أدخل رابط بث بأي صيغة (M3U8, MPD, RTSP, ISM, TS, MP4, MKV, WebM, MP3, AAC) أو قائمة M3U</string>
+    <string name="custom_stream_subtitle">أدخل رابط بث بأي صيغة (M3U8, MPD, RTSP, RTMP, TS, MP4, MKV, FLV, WebM, MP3) أو قائمة M3U</string>
     <string name="custom_stream_url_label">رابط البث المباشر أو القائمة</string>
     <string name="custom_stream_title_label">اسم القناة (اختياري)</string>
     <string name="custom_stream_ua_label">User-Agent (اختياري)</string>

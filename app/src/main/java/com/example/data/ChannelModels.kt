@@ -128,7 +128,23 @@ sealed interface SubScreen {
 
     data object Networks : SubScreen
 
+    data object Settings : SubScreen
+
     data class Player(val session: PlayerSession) : SubScreen
+}
+
+enum class DefaultPlayerEngine(val arabicLabel: String, val arabicDescription: String) {
+    LIBVLC("LibVLC المدمج (الاحترافي)", "محرك VLC الحقيقي داخل التطبيق — يشغّل HLS/DASH/RTSP/RTMP/TS/MKV/FLV/AC3"),
+    EXOPLAYER("ExoPlayer (سريع)", "مشغل Google Media3 الحديث للبث المباشر والويب"),
+    EXOPLAYER_VLC_UA("ExoPlayer (هوية VLC)", "يتخطى بعض خوادم IPTV التي تتطلب User-Agent لـ VLC"),
+    EXTERNAL_VLC("تطبيق VLC الخارجي", "يفتح القنوات مباشرة في تطبيق VLC المثبت على جهازك"),
+    EXTERNAL_MX("تطبيق MX Player", "يفتح القنوات مباشرة في تطبيق MX Player الخارجي"),
+}
+
+enum class NetworkCacheLevel(val arabicLabel: String, val cachingMs: Int) {
+    FAST("سريع (800ms)", 800),
+    BALANCED("متوازن (1500ms)", 1500),
+    STRONG("قوي للنت الضعيف (3500ms)", 3500),
 }
 
 sealed interface ChannelListSource {

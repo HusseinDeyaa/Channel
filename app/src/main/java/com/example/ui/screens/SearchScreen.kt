@@ -48,6 +48,8 @@ fun SearchScreen(
     isAdultUnlocked: Boolean,
     favoriteIds: Set<String>,
     liveChannelIds: Set<String>,
+    logoUrls: Map<String, String>,
+    showLogos: Boolean,
     onQueryChange: (String) -> Unit,
     onCategoryChange: (String?) -> Unit,
     onStatusChange: (ChannelStatusFilter) -> Unit,
@@ -84,24 +86,26 @@ fun SearchScreen(
                     )
                 }
 
-                FilterChip(
-                    selected = searchState.includeAdult && isAdultUnlocked,
-                    onClick = { onIncludeAdultChange(!(searchState.includeAdult && isAdultUnlocked)) },
-                    label = { Text(stringResource(R.string.filter_include_adult)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (isAdultUnlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = studio.adultContainer,
-                        selectedLabelColor = studio.adult,
-                        selectedLeadingIconColor = studio.adult,
-                    ),
-                    modifier = Modifier.testTag("search_include_adult_chip"),
-                )
+                if (isAdultUnlocked) {
+                    FilterChip(
+                        selected = searchState.includeAdult,
+                        onClick = { onIncludeAdultChange(!searchState.includeAdult) },
+                        label = { Text(stringResource(R.string.filter_include_adult)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.LockOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = studio.adultContainer,
+                            selectedLabelColor = studio.adult,
+                            selectedLeadingIconColor = studio.adult,
+                        ),
+                        modifier = Modifier.testTag("search_include_adult_chip"),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -189,6 +193,8 @@ fun SearchScreen(
                         channel = channel,
                         isFavorite = channel.id in favoriteIds,
                         hasLiveStream = channel.id in liveChannelIds,
+                        logoUrl = logoUrls[channel.id],
+                        showLogo = showLogos,
                         onClick = { onChannelClick(channel) },
                         onPlayClick = { onPlayChannel(channel) },
                         onToggleFavorite = { onToggleFavorite(channel.id) },

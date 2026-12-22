@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -91,10 +92,78 @@ fun formatCount(value: Int): String =
 
 @kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
+fun ChannelLogoBadge(
+    name: String,
+    logoUrl: String?,
+    showLogo: Boolean,
+    accent: Color,
+    sizeDp: androidx.compose.ui.unit.Dp = 48.dp,
+    cornerDp: androidx.compose.ui.unit.Dp = 14.dp,
+    modifier: Modifier = Modifier,
+) {
+    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "T"
+    val showRemote = showLogo && !logoUrl.isNullOrBlank()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var loadFailed by androidx.compose.runtime.remember(logoUrl) { androidx.compose.runtime.mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .size(sizeDp)
+            .clip(RoundedCornerShape(cornerDp))
+            .background(
+                if (showRemote && !loadFailed) {
+                    Color.White.copy(alpha = 0.08f)
+                } else {
+                    Color.Transparent
+                }
+            )
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = if (showRemote && !loadFailed) 0.10f else 0.26f),
+                        accent.copy(alpha = if (showRemote && !loadFailed) 0.04f else 0.10f),
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                color = accent.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(cornerDp),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (showRemote && !loadFailed) {
+            coil.compose.AsyncImage(
+                model = coil.request.ImageRequest.Builder(context)
+                    .data(logoUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = name,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                onError = { loadFailed = true },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(5.dp),
+            )
+        } else {
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.titleLarge,
+                color = accent,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun ChannelCard(
     channel: Channel,
     isFavorite: Boolean,
     hasLiveStream: Boolean = false,
+    logoUrl: String? = null,
+    showLogo: Boolean = true,
     onClick: () -> Unit,
     onPlayClick: (() -> Unit)? = null,
     onToggleFavorite: () -> Unit,
@@ -106,7 +175,6 @@ fun ChannelCard(
     val badgeColor = if (channel.isAdult) studio.adult else catVisual.accent
     val countryFlag = CountryLocalization.getFlagEmoji(channel.country)
     val countryArabic = CountryLocalization.getArabicName(channel.country)
-    val initial = channel.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "T"
 
     Card(
         modifier = modifier
@@ -130,33 +198,15 @@ fun ChannelCard(
                 .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Channel emblem monogram
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                badgeColor.copy(alpha = 0.26f),
-                                badgeColor.copy(alpha = 0.10f),
-                            )
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = badgeColor.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(14.dp),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = initial,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = badgeColor,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            // Channel logo (iptv-org logos.json) with colored monogram fallback
+            ChannelLogoBadge(
+                name = channel.name,
+                logoUrl = logoUrl,
+                showLogo = showLogo,
+                accent = badgeColor,
+                sizeDp = 48.dp,
+                cornerDp = 14.dp,
+            )
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -238,7 +288,15 @@ fun ChannelCard(
                             modifier = Modifier.size(13.dp),
                         )
                     }
-                    if (!hasLiveStream) {
+                    if (hasLiveStream) {
+                        Text(
+                            text = stringResource(R.string.channel_working_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = studio.active,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("working_label_${channel.id}"),
+                        )
+                    } else {
                         Text(
                             text = stringResource(R.string.channel_no_stream_label),
                             style = MaterialTheme.typography.labelSmall,

@@ -21,9 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +53,7 @@ fun CategoriesScreen(
     onOpenCategory: (String) -> Unit,
     onOpenAdultSection: () -> Unit,
     onLockAdultSection: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val stats = data.stats
@@ -63,18 +66,38 @@ fun CategoriesScreen(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                Text(
-                    text = stringResource(R.string.section_all_categories),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "${stats.categoriesCount} قسماً عاماً + قسم خاص محمي (+18) • ${formatCount(stats.totalAllChannels)} قناة",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.section_all_categories),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    val subtitle = if (isAdultUnlocked) {
+                        "${stats.categoriesCount} قسماً عاماً + قسم الكبار (+18) • ${formatCount(stats.totalAllChannels)} قناة"
+                    } else {
+                        "${stats.categoriesCount} قسماً • ${formatCount(stats.totalRegularChannels)} قناة"
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("categories_settings_btn"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.cd_settings),
+                    )
+                }
             }
         }
 
@@ -107,14 +130,16 @@ fun CategoriesScreen(
             }
         }
 
-        // Dedicated Protected Adult Section Card (+18)
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            AdultLockedSectionCard(
-                adultCount = stats.totalAdultChannels,
-                isUnlocked = isAdultUnlocked,
-                onClick = onOpenAdultSection,
-                onLockClick = if (isAdultUnlocked) onLockAdultSection else null,
-            )
+        // Dedicated Adult Section Card (+18) — only shown when enabled via Settings + PIN
+        if (isAdultUnlocked) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                AdultLockedSectionCard(
+                    adultCount = stats.totalAdultChannels,
+                    isUnlocked = true,
+                    onClick = onOpenAdultSection,
+                    onLockClick = onLockAdultSection,
+                )
+            }
         }
 
         // All 29 regular categories + Uncategorized

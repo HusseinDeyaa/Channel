@@ -4,7 +4,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.CategoryLocalization
 import com.example.data.ChannelRepository
-import kotlinx.coroutines.test.runTest
+import com.example.data.LogoRepository
+import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,41 +19,80 @@ import org.robolectric.annotation.Config
 class ChannelRepositoryTest {
 
     @Test
-    fun `loads all 32292 channels and isolates all 378 adult channels`() = runTest {
+    fun `parses channels stream and isolates adult channels strictly`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = ChannelRepository(context)
-        val data = repo.loadDirectory()
+        val sampleJson = """
+            [
+              {
+                "id": "AlJazeera.qa",
+                "name": "Al Jazeera",
+                "alt_names": ["الجزيرة"],
+                "network": "Al Jazeera Media Network",
+                "owners": ["Qatar Media"],
+                "country": "QA",
+                "categories": ["news"],
+                "is_nsfw": false,
+                "launched": "1996-11-01",
+                "closed": null,
+                "replaced_by": null,
+                "website": "https://www.aljazeera.net"
+              },
+              {
+                "id": "AdultTest.us",
+                "name": "Adult Test",
+                "alt_names": [],
+                "network": null,
+                "owners": [],
+                "country": "US",
+                "categories": ["movies"],
+                "is_nsfw": true,
+                "launched": null,
+                "closed": null,
+                "replaced_by": null,
+                "website": null
+              },
+              {
+                "id": "XxxCategory.fr",
+                "name": "XXX Channel",
+                "alt_names": [],
+                "network": null,
+                "owners": [],
+                "country": "FR",
+                "categories": ["xxx"],
+                "is_nsfw": false,
+                "launched": null,
+                "closed": null,
+                "replaced_by": null,
+                "website": null
+              }
+            ]
+        """.trimIndent()
 
-        // Total count matches source JSON
-        assertEquals(32292, data.stats.totalAllChannels)
-        assertEquals(378, data.stats.totalAdultChannels)
-        assertEquals(31914, data.stats.totalRegularChannels)
-
-        // All 29 regular categories + uncategorized
-        assertEquals(30, data.categories.size)
-        assertTrue(data.categories.any { it.key == CategoryLocalization.UNCATEGORIZED_KEY })
-        assertFalse(data.categories.any { it.key == CategoryLocalization.ADULT_KEY })
-
-        // All 231 countries
-        assertEquals(231, data.stats.countriesCount)
-        assertTrue(data.stats.arabChannelsCount > 1000)
-        assertTrue(data.stats.networksCount > 0)
-
-        // Strict adult isolation invariant
+        val data = repo.parseChannelsStream(ByteArrayInputStream(sampleJson.toByteArray(Charsets.UTF_8)))
+        assertEquals(3, data.stats.totalAllChannels)
+        assertEquals(1, data.stats.totalRegularChannels)
+        assertEquals(2, data.stats.totalAdultChannels)
         assertTrue(data.regularChannels.none { it.isAdult })
-        assertTrue(data.regularChannels.none { it.isNsfw })
-        assertTrue(data.regularChannels.none { "xxx" in it.categories })
         assertTrue(data.adultChannels.all { it.isAdult })
-
-        // Field completeness spot checks
-        assertTrue(data.stats.withWebsiteRegularCount > 24000)
-        assertTrue(data.stats.closedRegularCount > 1500)
-        assertTrue(data.regularChannels.any { it.altNames.isNotEmpty() })
-        assertTrue(data.regularChannels.any { it.owners.isNotEmpty() })
-        assertTrue(data.regularChannels.any { !it.launched.isNullOrBlank() })
-        assertTrue(data.regularChannels.any { !it.replacedBy.isNullOrBlank() })
-
-        // Requested PIN check
         assertEquals("12345", ChannelRepository.ADULT_PIN)
+        assertEquals("https://iptv-org.github.io/api/channels.json", ChannelRepository.IPTV_ORG_CHANNELS_URL)
+        assertFalse(data.categories.any { it.key == CategoryLocalization.ADULT_KEY })
+    }
+
+    @Test
+    fun `parses logos json and prefers active PNG over inactive SVG`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val logoRepo = LogoRepository(context)
+        val sampleLogos = """
+            [
+              {"channel":"AlJazeera.qa","feed":null,"in_use":false,"width":500,"height":500,"format":"SVG","url":"https://example.com/old.svg"},
+              {"channel":"AlJazeera.qa","feed":null,"in_use":true,"width":512,"height":512,"format":"PNG","url":"https://example.com/live.png"}
+            ]
+        """.trimIndent()
+
+        val map = logoRepo.parseLogosStream(ByteArrayInputStream(sampleLogos.toByteArray(Charsets.UTF_8)))
+        assertEquals("https://example.com/live.png", map["AlJazeera.qa"])
+        assertEquals("https://iptv-org.github.io/api/logos.json", LogoRepository.IPTV_ORG_LOGOS_URL)
     }
 }
