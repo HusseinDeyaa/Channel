@@ -108,12 +108,10 @@ class ChannelRepository(private val context: Context) {
 
     fun parseChannelsStream(rawStream: InputStream): DirectoryData {
         val regularList = ArrayList<Channel>(32_000)
-        val adultList = ArrayList<Channel>(400)
         val arabList = ArrayList<Channel>(1_200)
         val byId = HashMap<String, Channel>(33_000)
 
         val regByCategory = HashMap<String, MutableList<Channel>>(32)
-        val adultByCategory = HashMap<String, MutableList<Channel>>(16)
         val regByCountry = HashMap<String, MutableList<Channel>>(240)
         val regByNetwork = HashMap<String, MutableList<Channel>>(1_024)
 
@@ -125,34 +123,26 @@ class ChannelRepository(private val context: Context) {
         JsonReader(BufferedReader(InputStreamReader(rawStream, Charsets.UTF_8), 65_536)).use { reader ->
             reader.beginArray()
             while (reader.hasNext()) {
-                val channel = readChannel(reader)
+                val channel = readChannel(reader) ?: continue
                 if (channel.id.isBlank()) continue
                 byId[channel.id] = channel
 
-                if (channel.isAdult) {
-                    adultList.add(channel)
-                    val cats = channel.categories.ifEmpty { listOf(CategoryLocalization.UNCATEGORIZED_KEY) }
-                    for (cat in cats) {
-                        adultByCategory.getOrPut(cat) { ArrayList() }.add(channel)
-                    }
-                } else {
-                    regularList.add(channel)
-                    if (channel.isClosed) closedReg++ else activeReg++
-                    if (channel.hasWebsite) withWebsiteReg++
-                    channel.network?.takeIf { it.isNotBlank() }?.let { net ->
-                        withNetworkReg++
-                        regByNetwork.getOrPut(net) { ArrayList() }.add(channel)
-                    }
-                    if (CountryLocalization.isArab(channel.country)) {
-                        arabList.add(channel)
-                    }
-                    val cats = channel.categories.ifEmpty { listOf(CategoryLocalization.UNCATEGORIZED_KEY) }
-                    for (cat in cats) {
-                        regByCategory.getOrPut(cat) { ArrayList() }.add(channel)
-                    }
-                    if (channel.country.isNotBlank()) {
-                        regByCountry.getOrPut(channel.country) { ArrayList() }.add(channel)
-                    }
+                regularList.add(channel)
+                if (channel.isClosed) closedReg++ else activeReg++
+                if (channel.hasWebsite) withWebsiteReg++
+                channel.network?.takeIf { it.isNotBlank() }?.let { net ->
+                    withNetworkReg++
+                    regByNetwork.getOrPut(net) { ArrayList() }.add(channel)
+                }
+                if (CountryLocalization.isArab(channel.country)) {
+                    arabList.add(channel)
+                }
+                val cats = channel.categories.ifEmpty { listOf(CategoryLocalization.UNCATEGORIZED_KEY) }
+                for (cat in cats) {
+                    regByCategory.getOrPut(cat) { ArrayList() }.add(channel)
+                }
+                if (channel.country.isNotBlank()) {
+                    regByCountry.getOrPut(channel.country) { ArrayList() }.add(channel)
                 }
             }
             reader.endArray()
@@ -160,10 +150,8 @@ class ChannelRepository(private val context: Context) {
 
         val nameComparator = compareBy<Channel> { it.name.lowercase(Locale.ROOT) }
         regularList.sortWith(nameComparator)
-        adultList.sortWith(nameComparator)
         arabList.sortWith(nameComparator)
         regByCategory.values.forEach { it.sortWith(nameComparator) }
-        adultByCategory.values.forEach { it.sortWith(nameComparator) }
         regByCountry.values.forEach { it.sortWith(nameComparator) }
         regByNetwork.values.forEach { it.sortWith(nameComparator) }
 
@@ -175,26 +163,12 @@ class ChannelRepository(private val context: Context) {
                     arabicName = visual.arabicName,
                     englishName = visual.englishName,
                     count = list.size,
-                    isAdultSection = false,
                 )
             }
             .sortedWith(
                 compareBy<CategorySummary> { it.key == CategoryLocalization.UNCATEGORIZED_KEY }
                     .thenByDescending { it.count },
             )
-
-        val adultSubCategories = adultByCategory.entries
-            .map { (key, list) ->
-                val visual = CategoryLocalization.getVisual(key)
-                CategorySummary(
-                    key = key,
-                    arabicName = visual.arabicName,
-                    englishName = visual.englishName,
-                    count = list.size,
-                    isAdultSection = true,
-                )
-            }
-            .sortedByDescending { it.count }
 
         val countries = regByCountry.entries
             .map { (code, list) ->
@@ -218,9 +192,8 @@ class ChannelRepository(private val context: Context) {
         val arabCountriesPresent = countries.count { it.isArab }
 
         val stats = DirectoryStats(
-            totalAllChannels = regularList.size + adultList.size,
+            totalAllChannels = regularList.size,
             totalRegularChannels = regularList.size,
-            totalAdultChannels = adultList.size,
             activeRegularCount = activeReg,
             closedRegularCount = closedReg,
             withWebsiteRegularCount = withWebsiteReg,
@@ -234,23 +207,20 @@ class ChannelRepository(private val context: Context) {
 
         return DirectoryData(
             regularChannels = regularList,
-            adultChannels = adultList,
             arabChannels = arabList,
             channelsById = byId,
             categories = categories,
-            adultSubCategories = adultSubCategories,
             countries = countries,
             countriesByCode = countriesByCode,
             networks = networks,
             regularByCategory = regByCategory,
-            adultByCategory = adultByCategory,
             regularByCountry = regByCountry,
             regularByNetwork = regByNetwork,
             stats = stats,
         )
     }
 
-    private fun readChannel(reader: JsonReader): Channel {
+    private fun readChannel(reader: JsonReader): Channel? {
         var id = ""
         var name = ""
         val altNames = mutableListOf<String>()
@@ -289,7 +259,9 @@ class ChannelRepository(private val context: Context) {
         }
         reader.endObject()
 
-        val isAdult = isNsfw || categories.any { it.equals(CategoryLocalization.ADULT_KEY, ignoreCase = true) }
+        // Strictly exclude NSFW / adult channels for Google Play compliance
+        val isRestricted = isNsfw || categories.any { it.equals(CategoryLocalization.ADULT_KEY, ignoreCase = true) }
+        if (isRestricted) return null
 
         val searchKey = buildString(name.length + id.length + 24) {
             append(name.lowercase(Locale.ROOT))
@@ -327,12 +299,10 @@ class ChannelRepository(private val context: Context) {
             owners = owners,
             country = country,
             categories = categories,
-            isNsfw = isNsfw,
             launched = launched,
             closed = closed,
             replacedBy = replacedBy,
             website = website,
-            isAdult = isAdult,
             searchKey = searchKey,
         )
     }
@@ -368,6 +338,5 @@ class ChannelRepository(private val context: Context) {
     companion object {
         const val IPTV_ORG_CHANNELS_URL = "https://iptv-org.github.io/api/channels.json"
         const val CACHE_FILE_NAME = "channels_cache.json"
-        const val ADULT_PIN = "12345"
     }
 }

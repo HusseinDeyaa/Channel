@@ -14,12 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,13 +35,11 @@ import com.example.ui.components.ChannelCard
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.SearchInputField
 import com.example.ui.components.formatCount
-import com.example.ui.theme.LocalStudioColors
 
 @Composable
 fun SearchScreen(
     categories: List<CategorySummary>,
     searchState: GlobalSearchState,
-    isAdultUnlocked: Boolean,
     favoriteIds: Set<String>,
     liveChannelIds: Set<String>,
     logoUrls: Map<String, String>,
@@ -53,13 +47,11 @@ fun SearchScreen(
     onQueryChange: (String) -> Unit,
     onCategoryChange: (String?) -> Unit,
     onStatusChange: (ChannelStatusFilter) -> Unit,
-    onIncludeAdultChange: (Boolean) -> Unit,
     onChannelClick: (Channel) -> Unit,
     onPlayChannel: (Channel) -> Unit,
     onToggleFavorite: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val studio = LocalStudioColors.current
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -83,27 +75,6 @@ fun SearchScreen(
                         text = "${formatCount(searchState.results.size)} نتيجة",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                if (isAdultUnlocked) {
-                    FilterChip(
-                        selected = searchState.includeAdult,
-                        onClick = { onIncludeAdultChange(!searchState.includeAdult) },
-                        label = { Text(stringResource(R.string.filter_include_adult)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.LockOpen,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = studio.adultContainer,
-                            selectedLabelColor = studio.adult,
-                            selectedLeadingIconColor = studio.adult,
-                        ),
-                        modifier = Modifier.testTag("search_include_adult_chip"),
                     )
                 }
             }

@@ -19,12 +19,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.CategorySummary
 import com.example.data.Channel
 import com.example.data.ChannelSortOrder
 import com.example.data.ChannelStatusFilter
@@ -53,15 +50,12 @@ import com.example.ui.ChannelListState
 import com.example.ui.components.ChannelCard
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.SearchInputField
-import com.example.ui.components.StatusPill
 import com.example.ui.components.formatCount
-import com.example.ui.theme.LocalStudioColors
 
 @Composable
 fun ChannelListScreen(
     screen: SubScreen.ChannelList,
     listState: ChannelListState,
-    adultSubCategories: List<CategorySummary>,
     favoriteIds: Set<String>,
     liveChannelIds: Set<String>,
     logoUrls: Map<String, String>,
@@ -70,22 +64,19 @@ fun ChannelListScreen(
     onQueryChange: (String) -> Unit,
     onStatusFilterChange: (ChannelStatusFilter) -> Unit,
     onSortOrderChange: (ChannelSortOrder) -> Unit,
-    onAdultSubCategoryChange: (String?) -> Unit,
     onChannelClick: (Channel) -> Unit,
     onPlayChannel: (Channel) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onLockAdultSection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
 
-    val studio = LocalStudioColors.current
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Top Bar
         Surface(
-            color = if (screen.isAdult) studio.adultContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.background,
+            color = MaterialTheme.colorScheme.background,
         ) {
             Row(
                 modifier = Modifier
@@ -104,18 +95,10 @@ fun ChannelListScreen(
                 }
 
                 if (!screen.flagOrBadge.isNullOrBlank()) {
-                    if (screen.isAdult) {
-                        StatusPill(
-                            text = screen.flagOrBadge,
-                            color = studio.adult,
-                            container = studio.adultContainer,
-                        )
-                    } else {
-                        Text(
-                            text = screen.flagOrBadge,
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                    }
+                    Text(
+                        text = screen.flagOrBadge,
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
 
@@ -135,19 +118,6 @@ fun ChannelListScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-
-                if (screen.isAdult) {
-                    IconButton(
-                        onClick = onLockAdultSection,
-                        modifier = Modifier.testTag("adult_lock_btn"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = stringResource(R.string.section_adult_lock),
-                            tint = studio.adult,
-                        )
-                    }
                 }
 
                 Box {
@@ -207,37 +177,6 @@ fun ChannelListScreen(
             )
         }
 
-        // Adult sub-category filter chips when inside +18
-        if (screen.isAdult && adultSubCategories.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item {
-                    FilterChip(
-                        selected = listState.adultSubCategory == null,
-                        onClick = { onAdultSubCategoryChange(null) },
-                        label = { Text(stringResource(R.string.filter_all)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = studio.adultContainer,
-                            selectedLabelColor = studio.adult,
-                        ),
-                    )
-                }
-                items(adultSubCategories, key = { it.key }) { sub ->
-                    FilterChip(
-                        selected = listState.adultSubCategory == sub.key,
-                        onClick = { onAdultSubCategoryChange(sub.key) },
-                        label = { Text("${sub.arabicName} (${sub.count})") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = studio.adultContainer,
-                            selectedLabelColor = studio.adult,
-                        ),
-                    )
-                }
-            }
-        }
-
         // Status filter chips
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -265,7 +204,7 @@ fun ChannelListScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp),
-                color = if (screen.isAdult) studio.adult else MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.primary,
             )
         } else {
             Spacer(modifier = Modifier.height(2.dp))

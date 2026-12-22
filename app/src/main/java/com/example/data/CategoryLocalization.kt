@@ -78,7 +78,6 @@ object CategoryLocalization {
         "relax" to CategoryVisual("استرخاء", "Relax", Icons.Rounded.Spa, Color(0xFF2DD4BF)),
         "weather" to CategoryVisual("طقس", "Weather", Icons.Rounded.WbSunny, Color(0xFFFBBF24)),
         "interactive" to CategoryVisual("تفاعلية", "Interactive", Icons.Rounded.TouchApp, Color(0xFF22D3EE)),
-        "xxx" to CategoryVisual("للكبار (+18)", "Adult (+18)", Icons.Rounded.Lock, Color(0xFFE11D48)),
         UNCATEGORIZED_KEY to CategoryVisual("غير مصنفة", "Uncategorized", Icons.Rounded.Category, Color(0xFF7C8AA5)),
     )
 

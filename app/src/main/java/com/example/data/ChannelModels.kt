@@ -11,12 +11,10 @@ data class Channel(
     val owners: List<String>,
     val country: String,
     val categories: List<String>,
-    val isNsfw: Boolean,
     val launched: String?,
     val closed: String?,
     val replacedBy: String?,
     val website: String?,
-    val isAdult: Boolean,
     val searchKey: String,
 ) {
     val isClosed: Boolean get() = !closed.isNullOrBlank()
@@ -30,7 +28,6 @@ data class CategorySummary(
     val arabicName: String,
     val englishName: String,
     val count: Int,
-    val isAdultSection: Boolean = false,
 )
 
 @Immutable
@@ -53,7 +50,6 @@ data class NetworkSummary(
 data class DirectoryStats(
     val totalAllChannels: Int,
     val totalRegularChannels: Int,
-    val totalAdultChannels: Int,
     val activeRegularCount: Int,
     val closedRegularCount: Int,
     val withWebsiteRegularCount: Int,
@@ -68,16 +64,13 @@ data class DirectoryStats(
 @Immutable
 data class DirectoryData(
     val regularChannels: List<Channel>,
-    val adultChannels: List<Channel>,
     val arabChannels: List<Channel>,
     val channelsById: Map<String, Channel>,
     val categories: List<CategorySummary>,
-    val adultSubCategories: List<CategorySummary>,
     val countries: List<CountrySummary>,
     val countriesByCode: Map<String, CountrySummary>,
     val networks: List<NetworkSummary>,
     val regularByCategory: Map<String, List<Channel>>,
-    val adultByCategory: Map<String, List<Channel>>,
     val regularByCountry: Map<String, List<Channel>>,
     val regularByNetwork: Map<String, List<Channel>>,
     val stats: DirectoryStats,
@@ -123,7 +116,6 @@ sealed interface SubScreen {
         val subtitle: String,
         val source: ChannelListSource,
         val flagOrBadge: String? = null,
-        val isAdult: Boolean = false,
     ) : SubScreen
 
     data object Networks : SubScreen
@@ -150,7 +142,6 @@ enum class NetworkCacheLevel(val arabicLabel: String, val cachingMs: Int) {
 sealed interface ChannelListSource {
     data object AllRegular : ChannelListSource
     data object Arab : ChannelListSource
-    data object Adult : ChannelListSource
     data class Category(val key: String) : ChannelListSource
     data class Country(val code: String) : ChannelListSource
     data class Network(val name: String) : ChannelListSource

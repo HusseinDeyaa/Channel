@@ -819,7 +819,7 @@ fun PlayerScreen(
                                         name = ch.name,
                                         logoUrl = logoUrls[ch.id],
                                         showLogo = showLogos,
-                                        accent = if (ch.isAdult) studio.adult else MaterialTheme.colorScheme.primary,
+                                        accent = MaterialTheme.colorScheme.primary,
                                         sizeDp = 44.dp,
                                         cornerDp = 12.dp,
                                     )
@@ -1440,16 +1440,22 @@ private fun EmbeddedWebPlayer(
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = false
                     mediaPlaybackRequiresUserGesture = false
                     loadWithOverviewMode = true
                     useWideViewPort = true
-                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        safeBrowsingEnabled = true
+                    }
                     userAgentString = StreamRepository.DEFAULT_USER_AGENT
                 }
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                        return false
+                        val scheme = request?.url?.scheme?.lowercase()
+                        return scheme != "https" && scheme != "http"
                     }
 
                     override fun onReceivedError(

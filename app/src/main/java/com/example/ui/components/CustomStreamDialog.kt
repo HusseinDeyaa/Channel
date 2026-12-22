@@ -158,7 +158,7 @@ fun CustomStreamDialog(
                             .height(48.dp),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Text(stringResource(R.string.pin_action_cancel))
+                        Text(stringResource(R.string.action_cancel))
                     }
                     Button(
                         onClick = {

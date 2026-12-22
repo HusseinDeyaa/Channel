@@ -172,7 +172,7 @@ fun ChannelCard(
     val studio = LocalStudioColors.current
     val primaryCatKey = channel.categories.firstOrNull() ?: CategoryLocalization.UNCATEGORIZED_KEY
     val catVisual = CategoryLocalization.getVisual(primaryCatKey)
-    val badgeColor = if (channel.isAdult) studio.adult else catVisual.accent
+    val badgeColor = catVisual.accent
     val countryFlag = CountryLocalization.getFlagEmoji(channel.country)
     val countryArabic = CountryLocalization.getArabicName(channel.country)
 
@@ -185,11 +185,7 @@ fun ChannelCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             width = 1.dp,
-            color = if (channel.isAdult) {
-                studio.adult.copy(alpha = 0.28f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-            },
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
         ),
     ) {
         Row(
@@ -228,12 +224,6 @@ fun ChannelCard(
                             text = stringResource(R.string.player_live_badge),
                             color = studio.active,
                             container = studio.activeContainer,
-                        )
-                    } else if (channel.isAdult) {
-                        StatusPill(
-                            text = "+18",
-                            color = studio.adult,
-                            container = studio.adultContainer,
                         )
                     } else if (channel.isClosed) {
                         StatusPill(
@@ -300,7 +290,7 @@ fun ChannelCard(
                         Text(
                             text = stringResource(R.string.channel_no_stream_label),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (channel.isAdult) studio.adult.copy(alpha = 0.9f) else studio.amber,
+                            color = studio.amber,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.testTag("no_link_label_${channel.id}"),
                         )
@@ -443,103 +433,6 @@ fun CategoryGridCard(
 }
 
 @Composable
-fun AdultLockedSectionCard(
-    adultCount: Int,
-    isUnlocked: Boolean,
-    onClick: () -> Unit,
-    onLockClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val studio = LocalStudioColors.current
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("adult_section_card")
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = studio.adultContainer.copy(alpha = 0.85f)),
-        border = BorderStroke(1.2.dp, studio.adult.copy(alpha = 0.55f)),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(studio.adult.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (isUnlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = studio.adult,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.section_adult_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    StatusPill(
-                        text = stringResource(
-                            if (isUnlocked) R.string.section_adult_open_badge else R.string.section_adult_badge
-                        ),
-                        color = if (isUnlocked) studio.active else studio.adult,
-                        container = if (isUnlocked) studio.activeContainer else studio.adult.copy(alpha = 0.22f),
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (isUnlocked) {
-                        "${formatCount(adultCount)} قناة • ${stringResource(R.string.section_adult_unlocked_subtitle)}"
-                    } else {
-                        "${formatCount(adultCount)} قناة • ${stringResource(R.string.section_adult_locked_subtitle)}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                )
-            }
-
-            if (isUnlocked && onLockClick != null) {
-                IconButton(
-                    onClick = onLockClick,
-                    modifier = Modifier.testTag("adult_quick_lock_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = stringResource(R.string.section_adult_lock),
-                        tint = studio.adult,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            } else {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                    contentDescription = null,
-                    tint = studio.adult.copy(alpha = 0.85f),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun SearchInputField(
     query: String,
     onQueryChange: (String) -> Unit,
@@ -677,256 +570,4 @@ fun LoadingStudioView(modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-fun PinLockDialog(
-    isError: Boolean,
-    onSubmitPin: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val studio = LocalStudioColors.current
-    var pin by remember { mutableStateOf("") }
-    var shakeTrigger by remember { mutableStateOf(0) }
-    val offsetX = remember { Animatable(0f) }
 
-    LaunchedEffect(isError, shakeTrigger) {
-        if (isError) {
-            pin = ""
-            repeat(3) {
-                offsetX.animateTo(16f, tween(45))
-                offsetX.animateTo(-16f, tween(45))
-            }
-            offsetX.animateTo(0f, tween(45))
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = 24.dp)
-                .fillMaxWidth()
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                .testTag("pin_lock_dialog"),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, studio.adult.copy(alpha = 0.4f)),
-            tonalElevation = 8.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(studio.adultContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = studio.adult,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = stringResource(R.string.pin_dialog_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.pin_dialog_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // 5-digit PIN dots indicator (LTR order so entry reads naturally)
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        repeat(5) { index ->
-                            val filled = index < pin.length
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            isError && !filled -> studio.adultContainer
-                                            filled -> studio.adult
-                                            else -> MaterialTheme.colorScheme.surfaceVariant
-                                        }
-                                    )
-                                    .border(
-                                        width = 1.5.dp,
-                                        color = if (filled || isError) studio.adult else MaterialTheme.colorScheme.outline,
-                                        shape = CircleShape,
-                                    ),
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = isError) {
-                    Text(
-                        text = stringResource(R.string.pin_error_wrong),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = studio.adult,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .padding(top = 10.dp)
-                            .testTag("pin_error_text"),
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Custom touch-friendly numeric keypad (LTR digit layout)
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    val rows = listOf(
-                        listOf("1", "2", "3"),
-                        listOf("4", "5", "6"),
-                        listOf("7", "8", "9"),
-                    )
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        rows.forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                row.forEach { digit ->
-                                    KeypadDigitButton(
-                                        label = digit,
-                                        onClick = {
-                                            if (pin.length < 5) {
-                                                pin += digit
-                                                if (pin.length == 5) {
-                                                    onSubmitPin(pin)
-                                                    shakeTrigger++
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Spacer(modifier = Modifier.size(64.dp, 54.dp))
-                            KeypadDigitButton(
-                                label = "0",
-                                onClick = {
-                                    if (pin.length < 5) {
-                                        pin += "0"
-                                        if (pin.length == 5) {
-                                            onSubmitPin(pin)
-                                            shakeTrigger++
-                                        }
-                                    }
-                                },
-                            )
-                            Surface(
-                                modifier = Modifier
-                                    .size(64.dp, 54.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .testTag("pin_backspace_btn")
-                                    .clickable {
-                                        if (pin.isNotEmpty()) pin = pin.dropLast(1)
-                                    },
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                        contentDescription = stringResource(R.string.cd_backspace),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("pin_cancel_btn"),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Text(text = stringResource(R.string.pin_action_cancel))
-                    }
-                    Button(
-                        onClick = {
-                            onSubmitPin(pin)
-                            shakeTrigger++
-                        },
-                        enabled = pin.isNotEmpty(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("pin_unlock_btn"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = studio.adult,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text(text = stringResource(R.string.pin_action_unlock))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun KeypadDigitButton(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier
-            .size(width = 64.dp, height = 54.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .testTag("pin_digit_$label")
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}

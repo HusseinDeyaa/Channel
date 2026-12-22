@@ -3,7 +3,7 @@ package com.example.data
 import java.util.Locale
 
 data class ImportedClassification(
-    val isAdult: Boolean,
+    val isBlocked: Boolean,
     val categoryKey: String,
     val countryCode: String,
 )
@@ -57,16 +57,10 @@ object IptvClassifier {
         val idLower = stream.channelId.orEmpty().lowercase(Locale.ROOT)
         val combined = "$groupLower $titleLower $idLower"
 
-        val isAdult = (existingChannel?.isAdult == true) ||
-            adultWordRegex.containsMatchIn(combined) ||
+        val isBlocked = adultWordRegex.containsMatchIn(combined) ||
             adultKeywords.any { kw -> combined.contains(kw) }
 
         val categoryKey = when {
-            isAdult -> {
-                // Keep adult sub-category if group matches one, otherwise xxx
-                val sub = matchRegularCategory(groupLower)
-                if (sub != null && sub != "general") sub else CategoryLocalization.ADULT_KEY
-            }
             existingChannel != null && existingChannel.categories.isNotEmpty() -> {
                 existingChannel.categories.first()
             }
@@ -78,13 +72,13 @@ object IptvClassifier {
         }
 
         val countryCode = when {
-            !existingChannel?.country.isNullOrBlank() -> existingChannel!!.country
+            existingChannel != null && existingChannel.country.isNotBlank() -> existingChannel.country
             !stream.countryCode.isNullOrBlank() -> stream.countryCode.uppercase(Locale.ROOT)
             else -> extractCountryFromId(stream.channelId) ?: "XX"
         }
 
         return ImportedClassification(
-            isAdult = isAdult,
+            isBlocked = isBlocked,
             categoryKey = categoryKey,
             countryCode = countryCode,
         )

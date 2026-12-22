@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 class ChannelRepositoryTest {
 
     @Test
-    fun `parses channels stream and isolates adult channels strictly`() {
+    fun `parses channels stream and strictly excludes adult channels`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = ChannelRepository(context)
         val sampleJson = """
@@ -70,12 +70,12 @@ class ChannelRepositoryTest {
         """.trimIndent()
 
         val data = repo.parseChannelsStream(ByteArrayInputStream(sampleJson.toByteArray(Charsets.UTF_8)))
-        assertEquals(3, data.stats.totalAllChannels)
+        assertEquals(1, data.stats.totalAllChannels)
         assertEquals(1, data.stats.totalRegularChannels)
-        assertEquals(2, data.stats.totalAdultChannels)
-        assertTrue(data.regularChannels.none { it.isAdult })
-        assertTrue(data.adultChannels.all { it.isAdult })
-        assertEquals("12345", ChannelRepository.ADULT_PIN)
+        assertEquals(1, data.regularChannels.size)
+        assertEquals("AlJazeera.qa", data.regularChannels.first().id)
+        assertFalse(data.channelsById.containsKey("AdultTest.us"))
+        assertFalse(data.channelsById.containsKey("XxxCategory.fr"))
         assertEquals("https://iptv-org.github.io/api/channels.json", ChannelRepository.IPTV_ORG_CHANNELS_URL)
         assertFalse(data.categories.any { it.key == CategoryLocalization.ADULT_KEY })
     }

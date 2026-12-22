@@ -59,7 +59,6 @@ import com.example.data.CategorySummary
 import com.example.data.CountrySummary
 import com.example.data.DirectoryData
 import com.example.data.StreamsLoadState
-import com.example.ui.components.AdultLockedSectionCard
 import com.example.ui.components.formatCount
 import com.example.ui.theme.LocalStudioColors
 
@@ -67,7 +66,6 @@ import com.example.ui.theme.LocalStudioColors
 fun HomeScreen(
     data: DirectoryData,
     isDarkTheme: Boolean,
-    isAdultUnlocked: Boolean,
     streamsLoadState: StreamsLoadState,
     onToggleTheme: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -81,8 +79,6 @@ fun HomeScreen(
     onOpenCountry: (String) -> Unit,
     onOpenAllCountries: () -> Unit,
     onOpenNetworks: () -> Unit,
-    onOpenAdultSection: () -> Unit,
-    onLockAdultSection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val studio = LocalStudioColors.current
@@ -139,9 +135,8 @@ fun HomeScreen(
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                 )
-                                val visibleCount = if (isAdultUnlocked) stats.totalAllChannels else stats.totalRegularChannels
                                 Text(
-                                    text = "${formatCount(visibleCount)} قناة • ${stats.categoriesCount} قسماً • ${stats.countriesCount} دولة",
+                                    text = "${formatCount(stats.totalRegularChannels)} قناة • ${stats.categoriesCount} قسماً • ${stats.countriesCount} دولة",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White.copy(alpha = 0.8f),
                                 )
@@ -478,18 +473,6 @@ fun HomeScreen(
                         color = studio.active,
                     )
                 }
-            }
-        }
-
-        // Dedicated Adult Section Card (+18) — hidden until enabled via Settings + PIN
-        if (isAdultUnlocked) {
-            item {
-                AdultLockedSectionCard(
-                    adultCount = stats.totalAdultChannels,
-                    isUnlocked = true,
-                    onClick = onOpenAdultSection,
-                    onLockClick = onLockAdultSection,
-                )
             }
         }
     }

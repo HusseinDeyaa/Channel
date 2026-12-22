@@ -30,18 +30,14 @@
     <string name="section_all_categories">جميع الأقسام والتصنيفات</string>
     <string name="section_all_channels">جميع القنوات</string>
     <string name="section_view_all">عرض الكل</string>
-    <string name="section_adult_title">قنوات الكبار (+18)</string>
-    <string name="section_adult_locked_subtitle">قسم محمي برمز مرور — اضغط لإدخال الرمز</string>
-    <string name="section_adult_unlocked_subtitle">القسم مفتوح الآن — اضغط للتصفح</string>
-    <string name="section_adult_lock">قفل القسم</string>
-    <string name="section_adult_badge">محمي</string>
-    <string name="section_adult_open_badge">مفتوح</string>
-
-    <string name="pin_dialog_title">قسم قنوات الكبار (+18)</string>
-    <string name="pin_dialog_subtitle">أدخل كلمة المرور لفتح هذا القسم</string>
-    <string name="pin_error_wrong">كلمة المرور غير صحيحة، حاول مرة أخرى</string>
-    <string name="pin_action_unlock">فتح القسم</string>
-    <string name="pin_action_cancel">إلغاء</string>
+    <string name="privacy_policy_title">سياسة الخصوصية</string>
+    <string name="privacy_policy_short">نحترم خصوصيتك — لا نجمع أو نشارك أي بيانات شخصية</string>
+    <string name="privacy_policy_body">لا يتطلب تطبيق دليل القنوات إنشاء حساب، ولا يجمع أو يبيع أو يشارك أي بيانات شخصية أو موقع جغرافي أو جهات اتصال مع أي طرف ثالث.\n\n• التخزين المحلي: تُحفظ المفضلة وإعدادات العرض والمشغل محلياً على جهازك فقط ويمكنك مسح الذاكرة المؤقتة في أي وقت.\n\n• الاتصال بالإنترنت: يُستخدم فقط لجلب قوائم القنوات والشعارات وروابط البث العامة من واجهة iptv-org العامة وتشغيل الوسائط التي يختارها المستخدم.\n\n• الملفات المحلية: عند اختيار قائمة M3U أو ملف فيديو محلي، يستخدم التطبيق منتقي النظام الآمن (SAF) دون طلب أي أذونات تخزين شاملة.\n\n• المحتوى المناسب: يقوم التطبيق تلقائياً بحجب واستبعاد القنوات والمحتوى غير المناسب (+18) من القوائم العامة والمستوردة.\n\n• مشغلات خارجية: عند اختيارك فتح رابط في تطبيق خارجي مثل VLC أو MX Player، يتم تمرير الرابط فقط إلى التطبيق الذي اخترته.</string>
+    <string name="disclaimer_title">إخلاء المسؤولية وحقوق الملكية</string>
+    <string name="disclaimer_short">تطبيق دليل ومشغل للروابط العامة والمملوكة للمستخدم</string>
+    <string name="disclaimer_body">تطبيق دليل القنوات هو واجهة دليل ومشغل وسائط فقط:\n\n• لا يستضيف التطبيق أي بث مرئي أو محتوى محمي بحقوق النشر على خوادمه الخاصة.\n\n• جميع معلومات القنوات والشعارات والروابط العامة مستمدة من مشروع iptv-org المفتوح المصدر، أو من القوائم والروابط التي يضيفها المستخدم بنفسه.\n\n• تقع مسؤولية التحقق من قانونية أي رابط أو قائمة M3U مخصصة يضيفها المستخدم على عاتقه وحده.\n\n• جميع أسماء القنوات والشعارات والعلامات التجارية تعود ملكيتها لأصحابها الأصليين.</string>
+    <string name="dialog_close">إغلاق</string>
+    <string name="action_cancel">إلغاء</string>
 
     <string name="filter_all">الكل</string>
     <string name="filter_active">عاملة</string>
@@ -51,7 +47,6 @@
     <string name="filter_arab_countries">الدول العربية</string>
     <string name="filter_most_channels">الأكثر قنوات</string>
     <string name="filter_alpha">أبجدياً</string>
-    <string name="filter_include_adult">تضمين +18</string>
 
     <string name="sort_name_asc">الاسم (أ–ي)</string>
     <string name="sort_name_desc">الاسم (ي–أ)</string>
@@ -69,9 +64,6 @@
     <string name="channel_detail_launched">تاريخ الإطلاق</string>
     <string name="channel_detail_closed">تاريخ الإغلاق</string>
     <string name="channel_detail_replaced_by">القناة البديلة</string>
-    <string name="channel_detail_nsfw">محتوى للبالغين (+18)</string>
-    <string name="channel_detail_nsfw_yes">نعم</string>
-    <string name="channel_detail_nsfw_no">لا</string>
     <string name="channel_detail_website">الموقع الرسمي</string>
     <string name="channel_action_visit_website">زيارة الموقع</string>
     <string name="channel_action_copy">نسخ</string>
@@ -86,7 +78,6 @@
     <string name="empty_search_subtitle">جرّب تعديل كلمات البحث أو إزالة الفلاتر</string>
     <string name="empty_favorites_title">قائمة المفضلة فارغة</string>
     <string name="empty_favorites_subtitle">اضغط على أيقونة القلب بجانب أي قناة لإضافتها هنا</string>
-    <string name="hidden_adult_favorites_note">توجد %d قناة في المفضلة داخل قسم الكبار المحمي</string>
 
     <string name="cd_back">رجوع</string>
     <string name="cd_clear_search">مسح البحث</string>

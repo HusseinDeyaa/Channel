@@ -39,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.DirectoryData
-import com.example.ui.components.AdultLockedSectionCard
 import com.example.ui.components.CategoryGridCard
 import com.example.ui.components.formatCount
 import androidx.compose.foundation.background
@@ -47,12 +46,9 @@ import androidx.compose.foundation.background
 @Composable
 fun CategoriesScreen(
     data: DirectoryData,
-    isAdultUnlocked: Boolean,
     onOpenAllChannels: () -> Unit,
     onOpenNetworks: () -> Unit,
     onOpenCategory: (String) -> Unit,
-    onOpenAdultSection: () -> Unit,
-    onLockAdultSection: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,13 +74,8 @@ fun CategoriesScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold,
                     )
-                    val subtitle = if (isAdultUnlocked) {
-                        "${stats.categoriesCount} قسماً عاماً + قسم الكبار (+18) • ${formatCount(stats.totalAllChannels)} قناة"
-                    } else {
-                        "${stats.categoriesCount} قسماً • ${formatCount(stats.totalRegularChannels)} قناة"
-                    }
                     Text(
-                        text = subtitle,
+                        text = "${stats.categoriesCount} قسماً • ${formatCount(stats.totalRegularChannels)} قناة",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -130,19 +121,7 @@ fun CategoriesScreen(
             }
         }
 
-        // Dedicated Adult Section Card (+18) — only shown when enabled via Settings + PIN
-        if (isAdultUnlocked) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                AdultLockedSectionCard(
-                    adultCount = stats.totalAdultChannels,
-                    isUnlocked = true,
-                    onClick = onOpenAdultSection,
-                    onLockClick = onLockAdultSection,
-                )
-            }
-        }
-
-        // All 29 regular categories + Uncategorized
+        // All regular categories + Uncategorized
         items(data.categories, key = { it.key }) { category ->
             CategoryGridCard(
                 category = category,

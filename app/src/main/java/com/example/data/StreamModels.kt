@@ -60,7 +60,6 @@ data class PlayerSession(
     val activeStreamIndex: Int = 0,
     val webUrl: String? = null,
     val initialMode: PlayerMode = PlayerMode.VIDEO,
-    val isAdult: Boolean = false,
     val isPlaylist: Boolean = false,
 ) {
     val activeStream: StreamSource? get() = streams.getOrNull(activeStreamIndex)

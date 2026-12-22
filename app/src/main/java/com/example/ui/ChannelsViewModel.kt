@@ -53,7 +53,6 @@ data class ChannelListState(
     val query: String = "",
     val statusFilter: ChannelStatusFilter = ChannelStatusFilter.ALL,
     val sortOrder: ChannelSortOrder = ChannelSortOrder.NAME_ASC,
-    val adultSubCategory: String? = null,
     val countryCodeFilter: String? = null,
     val items: List<Channel> = emptyList(),
     val isFiltering: Boolean = false,
@@ -63,7 +62,6 @@ data class GlobalSearchState(
     val query: String = "",
     val selectedCategory: String? = null,
     val statusFilter: ChannelStatusFilter = ChannelStatusFilter.ALL,
-    val includeAdult: Boolean = false,
     val results: List<Channel> = emptyList(),
     val isSearching: Boolean = false,
 )
@@ -74,10 +72,6 @@ data class ChannelsAppUiState(
     val backStack: List<SubScreen> = emptyList(),
     val isDarkTheme: Boolean = true,
     val favoriteIds: Set<String> = emptySet(),
-    val isAdultUnlocked: Boolean = false,
-    val showPinDialog: Boolean = false,
-    val pinError: Boolean = false,
-    val openAdultAfterUnlock: Boolean = false,
     val selectedChannel: Channel? = null,
     val countrySearchQuery: String = "",
     val countryFilter: CountryFilter = CountryFilter.ALL,
@@ -306,10 +300,6 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
         streamRepository.getStreamsForChannel(channelId).size
 
     fun playChannel(channel: Channel) {
-        if (channel.isAdult && !_uiState.value.isAdultUnlocked) {
-            requestOpenAdultSection()
-            return
-        }
         val streams = streamRepository.getStreamsForChannel(channel.id)
         val defaultEngine = _uiState.value.defaultPlayerEngine
         if (streams.isNotEmpty() && (defaultEngine == DefaultPlayerEngine.EXTERNAL_VLC || defaultEngine == DefaultPlayerEngine.EXTERNAL_MX)) {
@@ -337,7 +327,6 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
             activeStreamIndex = 0,
             webUrl = channel.website,
             initialMode = if (streams.isNotEmpty()) PlayerMode.VIDEO else PlayerMode.WEB,
-            isAdult = channel.isAdult,
             isPlaylist = false,
         )
         _uiState.update { state ->
@@ -360,8 +349,7 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
     fun openLiveChannels() {
         val data = currentData() ?: return
         val liveCount = _uiState.value.liveChannelIds.count { id ->
-            val ch = data.channelsById[id]
-            ch != null && !ch.isAdult
+            data.channelsById.containsKey(id)
         }
         val screen = SubScreen.ChannelList(
             title = "قنوات لها بث مباشر",
@@ -427,14 +415,10 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                 isWebPage = format == StreamFormat.WEB,
             )
             val classification = IptvClassifier.classify(source)
-            if (classification.isAdult && !_uiState.value.isAdultUnlocked) {
-                mergeImportedPlaylist(listOf(source), source.title)
+            if (classification.isBlocked) {
                 _uiState.update {
                     it.copy(
-                        userNotice = "تم عزل هذا الرابط في قسم قنوات الكبار المحمي (+18)",
-                        showPinDialog = true,
-                        pinError = false,
-                        openAdultAfterUnlock = true,
+                        userNotice = "تم حجب هذا الرابط لعدم ملاءمته لسياسة المحتوى",
                     )
                 }
                 return@launch
@@ -448,7 +432,6 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                     activeStreamIndex = 0,
                     webUrl = if (format == StreamFormat.WEB) rawUrl else null,
                     initialMode = if (format == StreamFormat.WEB) PlayerMode.WEB else PlayerMode.VIDEO,
-                    isAdult = classification.isAdult,
                 )
             )
         }
@@ -503,22 +486,20 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Merges imported IPTV entries into the exact same DirectoryData sections and categories.
-     * Adult channels are strictly isolated in adultChannels/adultByCategory behind the 12345 PIN lock.
+     * Merges imported IPTV entries into the DirectoryData sections and categories.
+     * Restricted/adult entries are strictly filtered out and never stored or displayed.
      */
     private suspend fun mergeImportedPlaylist(
         entries: List<StreamSource>,
         sourceLabel: String,
     ): Pair<List<StreamSource>, String> = withContext(Dispatchers.Default) {
         val current = currentData()
-        val adultUnlocked = _uiState.value.isAdultUnlocked
         if (current == null) {
-            val safe = entries.filter { !IptvClassifier.classify(it).isAdult || adultUnlocked }
-            return@withContext safe to "تم تحميل ${entries.size} قناة"
+            val safe = entries.filter { !IptvClassifier.classify(it).isBlocked }
+            return@withContext safe to "تم تحميل ${safe.size} قناة"
         }
 
         val regularList = current.regularChannels.toMutableList()
-        val adultList = current.adultChannels.toMutableList()
         val arabList = current.arabChannels.toMutableList()
         val byId = HashMap(current.channelsById)
         val byLowerName = HashMap<String, Channel>(byId.size)
@@ -527,7 +508,6 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
         }
 
         val regByCategory = current.regularByCategory.mapValues { it.value.toMutableList() }.toMutableMap()
-        val adultByCategory = current.adultByCategory.mapValues { it.value.toMutableList() }.toMutableMap()
         val regByCountry = current.regularByCountry.mapValues { it.value.toMutableList() }.toMutableMap()
         val regByNetwork = current.regularByNetwork.mapValues { it.value.toMutableList() }.toMutableMap()
 
@@ -535,9 +515,8 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
         val visibleForPlayer = ArrayList<StreamSource>(entries.size)
 
         var addedRegular = 0
-        var addedAdult = 0
+        var blockedCount = 0
         var linkedExisting = 0
-        var hiddenAdultCount = 0
 
         for ((idx, rawEntry) in entries.withIndex()) {
             val matchById = rawEntry.channelId?.let { id -> byId[id] }
@@ -545,19 +524,18 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
             val existing = matchById ?: matchByName
             val cls = IptvClassifier.classify(rawEntry, existing)
 
-            if (cls.isAdult) {
-                hiddenAdultCount++
+            if (cls.isBlocked) {
+                blockedCount++
+                continue
             }
-            if (!cls.isAdult || adultUnlocked) {
-                visibleForPlayer.add(rawEntry)
-            }
+
+            visibleForPlayer.add(rawEntry)
 
             if (existing != null) {
                 val targetId = existing.id
                 val streamCopy = rawEntry.copy(channelId = targetId)
                 streamsToAdd.getOrPut(targetId) { ArrayList() }.add(streamCopy)
                 linkedExisting++
-                // If an existing regular channel was flagged adult by the imported entry's group, leave its metadata intact
                 continue
             }
 
@@ -577,12 +555,10 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                 owners = emptyList(),
                 country = cls.countryCode,
                 categories = listOf(cls.categoryKey),
-                isNsfw = cls.isAdult,
                 launched = null,
                 closed = null,
                 replacedBy = null,
                 website = null,
-                isAdult = cls.isAdult,
                 searchKey = "${rawEntry.title.lowercase(Locale.ROOT)}\u0001${rawEntry.group.orEmpty().lowercase(Locale.ROOT)}\u0001${cls.countryCode.lowercase(Locale.ROOT)}",
             )
 
@@ -590,32 +566,24 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
             byLowerName.putIfAbsent(newChannel.name.trim().lowercase(Locale.ROOT), newChannel)
             streamsToAdd.getOrPut(syntheticId) { ArrayList() }.add(rawEntry.copy(channelId = syntheticId))
 
-            if (cls.isAdult) {
-                adultList.add(newChannel)
-                adultByCategory.getOrPut(cls.categoryKey) { ArrayList() }.add(newChannel)
-                addedAdult++
-            } else {
-                regularList.add(newChannel)
-                regByCategory.getOrPut(cls.categoryKey) { ArrayList() }.add(newChannel)
-                regByCountry.getOrPut(newChannel.country) { ArrayList() }.add(newChannel)
-                if (CountryLocalization.isArab(newChannel.country)) {
-                    arabList.add(newChannel)
-                }
-                newChannel.network?.let { net ->
-                    regByNetwork.getOrPut(net) { ArrayList() }.add(newChannel)
-                }
-                addedRegular++
+            regularList.add(newChannel)
+            regByCategory.getOrPut(cls.categoryKey) { ArrayList() }.add(newChannel)
+            regByCountry.getOrPut(newChannel.country) { ArrayList() }.add(newChannel)
+            if (CountryLocalization.isArab(newChannel.country)) {
+                arabList.add(newChannel)
             }
+            newChannel.network?.let { net ->
+                regByNetwork.getOrPut(net) { ArrayList() }.add(newChannel)
+            }
+            addedRegular++
         }
 
         streamRepository.addImportedStreams(streamsToAdd)
 
         val nameComparator = compareBy<Channel> { it.name.lowercase(Locale.ROOT) }
         regularList.sortWith(nameComparator)
-        adultList.sortWith(nameComparator)
         arabList.sortWith(nameComparator)
         regByCategory.values.forEach { it.sortWith(nameComparator) }
-        adultByCategory.values.forEach { it.sortWith(nameComparator) }
         regByCountry.values.forEach { it.sortWith(nameComparator) }
         regByNetwork.values.forEach { it.sortWith(nameComparator) }
 
@@ -627,26 +595,12 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                     arabicName = visual.arabicName,
                     englishName = visual.englishName,
                     count = list.size,
-                    isAdultSection = false,
                 )
             }
             .sortedWith(
                 compareBy<com.example.data.CategorySummary> { it.key == CategoryLocalization.UNCATEGORIZED_KEY }
                     .thenByDescending { it.count },
             )
-
-        val adultSubCategories = adultByCategory.entries
-            .map { (key, list) ->
-                val visual = CategoryLocalization.getVisual(key)
-                com.example.data.CategorySummary(
-                    key = key,
-                    arabicName = visual.arabicName,
-                    englishName = visual.englishName,
-                    count = list.size,
-                    isAdultSection = true,
-                )
-            }
-            .sortedByDescending { it.count }
 
         val countries = regByCountry.entries
             .map { (code, list) ->
@@ -666,9 +620,8 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
             .sortedByDescending { it.count }
 
         val updatedStats = current.stats.copy(
-            totalAllChannels = regularList.size + adultList.size,
+            totalAllChannels = regularList.size,
             totalRegularChannels = regularList.size,
-            totalAdultChannels = adultList.size,
             activeRegularCount = regularList.count { !it.isClosed },
             closedRegularCount = regularList.count { it.isClosed },
             categoriesCount = categories.size,
@@ -680,16 +633,13 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
 
         val updatedData = DirectoryData(
             regularChannels = regularList,
-            adultChannels = adultList,
             arabChannels = arabList,
             channelsById = byId,
             categories = categories,
-            adultSubCategories = adultSubCategories,
             countries = countries,
             countriesByCode = countries.associateBy { it.code },
             networks = networks,
             regularByCategory = regByCategory,
-            adultByCategory = adultByCategory,
             regularByCountry = regByCountry,
             regularByNetwork = regByNetwork,
             stats = updatedStats,
@@ -710,13 +660,10 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
         runGlobalSearch(debounce = false)
 
         val notice = buildString {
-            append("تم استيراد ${entries.size} قناة وتوزيعها على الأقسام")
+            append("تم استيراد ${visibleForPlayer.size} قناة وتوزيعها على الأقسام")
             if (linkedExisting > 0) append(" ($linkedExisting رُبطت بقنوات موجودة)")
             if (addedRegular > 0) append(" • $addedRegular جديدة")
-            if (addedAdult > 0 || hiddenAdultCount > 0) {
-                val n = maxOf(addedAdult, hiddenAdultCount)
-                append(" • $n معزولة في قسم الكبار المحمي (+18)")
-            }
+            if (blockedCount > 0) append(" • تم استبعاد $blockedCount قناة غير مناسبة")
         }
         visibleForPlayer to notice
     }
@@ -746,7 +693,7 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
 
     fun getRelatedChannels(channel: Channel?): List<Channel> {
         val data = currentData() ?: return emptyList()
-        if (channel == null || channel.isAdult) return emptyList()
+        if (channel == null) return emptyList()
         val sameCountry = data.regularByCountry[channel.country].orEmpty()
         val liveIds = _uiState.value.liveChannelIds
         return sameCountry
@@ -807,10 +754,7 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openCategory(key: String) {
-        if (key.equals(CategoryLocalization.ADULT_KEY, ignoreCase = true)) {
-            requestOpenAdultSection()
-            return
-        }
+        if (key.equals(CategoryLocalization.ADULT_KEY, ignoreCase = true)) return
         val data = currentData() ?: return
         val visual = CategoryLocalization.getVisual(key)
         val count = data.regularByCategory[key]?.size ?: 0
@@ -879,100 +823,6 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { preferences.setNetworkCacheLevel(level) }
     }
 
-    fun toggleAdultFromSettings(enable: Boolean) {
-        if (enable) {
-            if (!_uiState.value.isAdultUnlocked) {
-                _uiState.update {
-                    it.copy(
-                        showPinDialog = true,
-                        pinError = false,
-                        openAdultAfterUnlock = false,
-                    )
-                }
-            }
-        } else {
-            lockAdultSection()
-            _uiState.update { it.copy(userNotice = "تم إخفاء وقفل قسم قنوات الكبار") }
-        }
-    }
-
-    fun requestOpenAdultSection() {
-        val state = _uiState.value
-        if (state.isAdultUnlocked) {
-            openAdultChannelList()
-        } else {
-            _uiState.update {
-                it.copy(
-                    showPinDialog = true,
-                    pinError = false,
-                    openAdultAfterUnlock = true,
-                )
-            }
-        }
-    }
-
-    fun dismissPinDialog() {
-        _uiState.update {
-            it.copy(
-                showPinDialog = false,
-                pinError = false,
-                openAdultAfterUnlock = false,
-            )
-        }
-    }
-
-    fun submitAdultPin(pin: String) {
-        if (pin == ChannelRepository.ADULT_PIN) {
-            val shouldOpen = _uiState.value.openAdultAfterUnlock
-            _uiState.update {
-                it.copy(
-                    isAdultUnlocked = true,
-                    showPinDialog = false,
-                    pinError = false,
-                    openAdultAfterUnlock = false,
-                )
-            }
-            if (shouldOpen) {
-                openAdultChannelList()
-            }
-        } else {
-            _uiState.update { it.copy(pinError = true) }
-        }
-    }
-
-    fun lockAdultSection() {
-        _uiState.update { state ->
-            val cleanedStack = state.backStack.filterNot {
-                (it is SubScreen.ChannelList && it.isAdult) || (it is SubScreen.Player && it.session.isAdult)
-            }
-            val clearedChannel = state.selectedChannel?.takeUnless { it.isAdult }
-            state.copy(
-                isAdultUnlocked = false,
-                backStack = cleanedStack,
-                selectedChannel = clearedChannel,
-                searchState = state.searchState.copy(includeAdult = false),
-            )
-        }
-        val top = _uiState.value.backStack.lastOrNull()
-        if (top is SubScreen.ChannelList) {
-            resetAndFilterList(top.source)
-        }
-        runGlobalSearch(debounce = false)
-    }
-
-    private fun openAdultChannelList() {
-        val data = currentData() ?: return
-        pushChannelList(
-            SubScreen.ChannelList(
-                title = "قنوات الكبار (+18)",
-                subtitle = "${data.stats.totalAdultChannels} قناة محمية برمز المرور",
-                source = ChannelListSource.Adult,
-                flagOrBadge = "+18",
-                isAdult = true,
-            )
-        )
-    }
-
     private fun pushChannelList(screen: SubScreen.ChannelList) {
         _uiState.update { it.copy(backStack = it.backStack + screen) }
         resetAndFilterList(screen.source)
@@ -1005,12 +855,6 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
         applyListFilter(top.source, debounce = false)
     }
 
-    fun updateAdultSubCategory(categoryKey: String?) {
-        val top = _uiState.value.backStack.lastOrNull() as? SubScreen.ChannelList ?: return
-        _uiState.update { it.copy(channelListState = it.channelListState.copy(adultSubCategory = categoryKey)) }
-        applyListFilter(top.source, debounce = false)
-    }
-
     fun updateListCountryFilter(code: String?) {
         val top = _uiState.value.backStack.lastOrNull() as? SubScreen.ChannelList ?: return
         _uiState.update { it.copy(channelListState = it.channelListState.copy(countryCodeFilter = code)) }
@@ -1026,10 +870,6 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
             val baseList = when (source) {
                 ChannelListSource.AllRegular -> data.regularChannels
                 ChannelListSource.Arab -> data.arabChannels
-                ChannelListSource.Adult -> {
-                    val sub = listState.adultSubCategory
-                    if (sub == null) data.adultChannels else data.adultByCategory[sub].orEmpty()
-                }
                 is ChannelListSource.Category -> data.regularByCategory[source.key].orEmpty()
                 is ChannelListSource.Country -> data.regularByCountry[source.code].orEmpty()
                 is ChannelListSource.Network -> data.regularByNetwork[source.name].orEmpty()
@@ -1070,21 +910,6 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
         runGlobalSearch(debounce = false)
     }
 
-    fun updateGlobalSearchIncludeAdult(include: Boolean) {
-        if (include && !_uiState.value.isAdultUnlocked) {
-            _uiState.update {
-                it.copy(
-                    showPinDialog = true,
-                    pinError = false,
-                    openAdultAfterUnlock = false,
-                )
-            }
-            return
-        }
-        _uiState.update { it.copy(searchState = it.searchState.copy(includeAdult = include)) }
-        runGlobalSearch(debounce = false)
-    }
-
     private fun runGlobalSearch(debounce: Boolean) {
         val data = currentData() ?: return
         globalSearchJob?.cancel()
@@ -1092,20 +917,11 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(searchState = it.searchState.copy(isSearching = true)) }
             if (debounce) delay(150)
             val s = _uiState.value.searchState
-            val includeAdult = s.includeAdult && _uiState.value.isAdultUnlocked
             val results = withContext(Dispatchers.Default) {
-                val base: List<Channel> = when {
-                    s.selectedCategory != null -> {
-                        val reg = data.regularByCategory[s.selectedCategory].orEmpty()
-                        if (includeAdult) {
-                            val ad = data.adultByCategory[s.selectedCategory].orEmpty()
-                            if (ad.isEmpty()) reg else reg + ad
-                        } else {
-                            reg
-                        }
-                    }
-                    includeAdult -> data.regularChannels + data.adultChannels
-                    else -> data.regularChannels
+                val base: List<Channel> = if (s.selectedCategory != null) {
+                    data.regularByCategory[s.selectedCategory].orEmpty()
+                } else {
+                    data.regularChannels
                 }
                 filterAndSort(
                     channels = base,
@@ -1143,10 +959,6 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectChannel(channel: Channel) {
-        if (channel.isAdult && !_uiState.value.isAdultUnlocked) {
-            requestOpenAdultSection()
-            return
-        }
         _uiState.update { it.copy(selectedChannel = channel) }
     }
 

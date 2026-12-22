@@ -120,7 +120,7 @@ fun ChannelDetailSheet(
                     name = channel.name,
                     logoUrl = logoUrl,
                     showLogo = showLogo,
-                    accent = if (channel.isAdult) studio.adult else MaterialTheme.colorScheme.primary,
+                    accent = MaterialTheme.colorScheme.primary,
                     sizeDp = 56.dp,
                     cornerDp = 16.dp,
                 )
@@ -146,13 +146,6 @@ fun ChannelDetailSheet(
                             color = if (channel.isClosed) studio.closed else studio.active,
                             container = if (channel.isClosed) studio.closedContainer else studio.activeContainer,
                         )
-                        if (channel.isAdult) {
-                            StatusPill(
-                                text = "+18",
-                                color = studio.adult,
-                                container = studio.adultContainer,
-                            )
-                        }
                         Text(
                             text = "$flag $countryArabic",
                             style = MaterialTheme.typography.labelMedium,
@@ -298,9 +291,7 @@ fun ChannelDetailSheet(
                         icon = Icons.Rounded.Public,
                         label = stringResource(R.string.channel_detail_country),
                         value = "$flag $countryArabic ($countryEnglish • ${channel.country})",
-                        onClick = if (!channel.isAdult) {
-                            { onCountryClick(channel.country) }
-                        } else null,
+                        onClick = { onCountryClick(channel.country) },
                     )
                     DetailDivider()
 
@@ -308,7 +299,7 @@ fun ChannelDetailSheet(
                         icon = Icons.Rounded.Hub,
                         label = stringResource(R.string.channel_detail_network),
                         value = channel.network ?: noneText,
-                        onClick = if (!channel.isAdult && !channel.network.isNullOrBlank()) {
+                        onClick = if (!channel.network.isNullOrBlank()) {
                             { onNetworkClick(channel.network) }
                         } else null,
                     )
@@ -336,16 +327,6 @@ fun ChannelDetailSheet(
                         onClick = if (replacementExists && !channel.replacedBy.isNullOrBlank()) {
                             { onReplacementClick(channel.replacedBy) }
                         } else null,
-                    )
-                    DetailDivider()
-
-                    DetailRow(
-                        icon = Icons.Rounded.Shield,
-                        label = stringResource(R.string.channel_detail_nsfw),
-                        value = stringResource(
-                            if (channel.isNsfw) R.string.channel_detail_nsfw_yes else R.string.channel_detail_nsfw_no
-                        ),
-                        valueColor = if (channel.isNsfw) studio.adult else studio.active,
                     )
                     DetailDivider()
 
@@ -389,7 +370,7 @@ fun ChannelDetailSheet(
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = !channel.isAdult) {
+                            .clickable {
                                 onCategoryClick(catKey)
                             },
                         shape = RoundedCornerShape(12.dp),

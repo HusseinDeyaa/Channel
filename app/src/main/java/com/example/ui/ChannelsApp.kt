@@ -47,7 +47,6 @@ import com.example.data.AppTab
 import com.example.data.SubScreen
 import com.example.ui.components.ChannelDetailSheet
 import com.example.ui.components.CustomStreamDialog
-import com.example.ui.components.PinLockDialog
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.ChannelListScreen
 import com.example.ui.screens.CountriesScreen
@@ -192,7 +191,6 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                 ChannelListScreen(
                                                     screen = topSubScreen,
                                                     listState = state.channelListState,
-                                                    adultSubCategories = data.adultSubCategories,
                                                     favoriteIds = state.favoriteIds,
                                                     liveChannelIds = state.liveChannelIds,
                                                     logoUrls = state.logoUrls,
@@ -201,11 +199,9 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     onQueryChange = viewModel::updateListQuery,
                                                     onStatusFilterChange = viewModel::updateListStatusFilter,
                                                     onSortOrderChange = viewModel::updateListSortOrder,
-                                                    onAdultSubCategoryChange = viewModel::updateAdultSubCategory,
                                                     onChannelClick = viewModel::selectChannel,
                                                     onPlayChannel = viewModel::playChannel,
                                                     onToggleFavorite = viewModel::toggleFavorite,
-                                                    onLockAdultSection = viewModel::lockAdultSection,
                                                 )
                                             }
 
@@ -222,8 +218,6 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                             SubScreen.Settings -> {
                                                 SettingsScreen(
                                                     isDarkTheme = state.isDarkTheme,
-                                                    isAdultUnlocked = state.isAdultUnlocked,
-                                                    adultChannelsCount = data.stats.totalAdultChannels,
                                                     totalChannelsCount = data.stats.totalRegularChannels,
                                                     logosCount = state.logoUrls.size,
                                                     liveChannelsCount = state.liveChannelIds.size,
@@ -235,8 +229,6 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     isRefreshing = state.isRefreshingAllData,
                                                     onBack = { viewModel.navigateBack() },
                                                     onToggleTheme = viewModel::toggleTheme,
-                                                    onToggleAdultEnabled = viewModel::toggleAdultFromSettings,
-                                                    onOpenAdultSection = viewModel::requestOpenAdultSection,
                                                     onToggleShowLogos = viewModel::setShowChannelLogos,
                                                     onSelectDefaultEngine = viewModel::setDefaultPlayerEngine,
                                                     onToggleVlcHwDecoding = viewModel::setVlcHardwareDecoding,
@@ -275,7 +267,6 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                 AppTab.HOME -> HomeScreen(
                                                     data = data,
                                                     isDarkTheme = state.isDarkTheme,
-                                                    isAdultUnlocked = state.isAdultUnlocked,
                                                     streamsLoadState = state.streamsLoadState,
                                                     onToggleTheme = viewModel::toggleTheme,
                                                     onOpenSettings = viewModel::openSettings,
@@ -289,18 +280,13 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     onOpenCountry = viewModel::openCountry,
                                                     onOpenAllCountries = { viewModel.selectTab(AppTab.COUNTRIES) },
                                                     onOpenNetworks = viewModel::openNetworksDirectory,
-                                                    onOpenAdultSection = viewModel::requestOpenAdultSection,
-                                                    onLockAdultSection = viewModel::lockAdultSection,
                                                 )
 
                                                 AppTab.CATEGORIES -> CategoriesScreen(
                                                     data = data,
-                                                    isAdultUnlocked = state.isAdultUnlocked,
                                                     onOpenAllChannels = viewModel::openAllChannels,
                                                     onOpenNetworks = viewModel::openNetworksDirectory,
                                                     onOpenCategory = viewModel::openCategory,
-                                                    onOpenAdultSection = viewModel::requestOpenAdultSection,
-                                                    onLockAdultSection = viewModel::lockAdultSection,
                                                     onOpenSettings = viewModel::openSettings,
                                                 )
 
@@ -318,7 +304,6 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                 AppTab.SEARCH -> SearchScreen(
                                                     categories = data.categories,
                                                     searchState = state.searchState,
-                                                    isAdultUnlocked = state.isAdultUnlocked,
                                                     favoriteIds = state.favoriteIds,
                                                     liveChannelIds = state.liveChannelIds,
                                                     logoUrls = state.logoUrls,
@@ -326,7 +311,6 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     onQueryChange = viewModel::updateGlobalSearchQuery,
                                                     onCategoryChange = viewModel::updateGlobalSearchCategory,
                                                     onStatusChange = viewModel::updateGlobalSearchStatus,
-                                                    onIncludeAdultChange = viewModel::updateGlobalSearchIncludeAdult,
                                                     onChannelClick = viewModel::selectChannel,
                                                     onPlayChannel = viewModel::playChannel,
                                                     onToggleFavorite = viewModel::toggleFavorite,
@@ -338,11 +322,9 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                                     liveChannelIds = state.liveChannelIds,
                                                     logoUrls = state.logoUrls,
                                                     showLogos = state.showChannelLogos,
-                                                    isAdultUnlocked = state.isAdultUnlocked,
                                                     onChannelClick = viewModel::selectChannel,
                                                     onPlayChannel = viewModel::playChannel,
                                                     onToggleFavorite = viewModel::toggleFavorite,
-                                                    onRequestUnlockAdult = viewModel::requestOpenAdultSection,
                                                 )
                                             }
                                         }
@@ -350,15 +332,6 @@ fun ChannelsApp(viewModel: ChannelsViewModel) {
                                 }
                             }
                         }
-                    }
-
-                    // Password / PIN Gate Dialog for Adult (+18) Section
-                    if (state.showPinDialog) {
-                        PinLockDialog(
-                            isError = state.pinError,
-                            onSubmitPin = viewModel::submitAdultPin,
-                            onDismiss = viewModel::dismissPinDialog,
-                        )
                     }
 
                     // Channel Detail Modal Bottom Sheet

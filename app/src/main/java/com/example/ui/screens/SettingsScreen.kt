@@ -25,22 +25,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,7 +55,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,8 +83,6 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     isDarkTheme: Boolean,
-    isAdultUnlocked: Boolean,
-    adultChannelsCount: Int,
     totalChannelsCount: Int,
     logosCount: Int,
     liveChannelsCount: Int,
@@ -90,8 +94,6 @@ fun SettingsScreen(
     isRefreshing: Boolean,
     onBack: () -> Unit,
     onToggleTheme: () -> Unit,
-    onToggleAdultEnabled: (Boolean) -> Unit,
-    onOpenAdultSection: () -> Unit,
     onToggleShowLogos: (Boolean) -> Unit,
     onSelectDefaultEngine: (DefaultPlayerEngine) -> Unit,
     onToggleVlcHwDecoding: (Boolean) -> Unit,
@@ -105,6 +107,8 @@ fun SettingsScreen(
 
     val studio = LocalStudioColors.current
     val context = LocalContext.current
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showDisclaimerDialog by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Header bar
@@ -142,76 +146,104 @@ fun SettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 1. Privacy & Adult Channels Control (+18)
+            // 1. Privacy, Safety & Legal Compliance
             item {
-                SettingsSectionCard(title = "الخصوصية وحماية المحتوى") {
+                SettingsSectionCard(title = "الخصوصية والأمان والسياسات") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onToggleAdultEnabled(!isAdultUnlocked) }
-                            .padding(14.dp),
+                            .clickable { showPrivacyDialog = true }
+                            .padding(14.dp)
+                            .testTag("settings_privacy_policy_row"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SettingsIconBox(
-                            icon = if (isAdultUnlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                            tint = studio.adult,
-                            container = studio.adultContainer,
+                            icon = Icons.Rounded.PrivacyTip,
+                            tint = studio.active,
+                            container = studio.activeContainer,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "تفعيل قنوات الكبار (+18)",
+                                text = stringResource(R.string.privacy_policy_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = if (isAdultUnlocked) {
-                                    "مفعّل الآن (${formatCount(adultChannelsCount)} قناة) — أوقفه لإخفائها من التطبيق"
-                                } else {
-                                    "مخفي من الصفحة الرئيسية — اضغط وأدخل رمز المرور لتفعيله"
-                                },
+                                text = stringResource(R.string.privacy_policy_short),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Switch(
-                            checked = isAdultUnlocked,
-                            onCheckedChange = onToggleAdultEnabled,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = studio.adult,
-                            ),
-                            modifier = Modifier.testTag("settings_adult_switch"),
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
 
-                    if (isAdultUnlocked) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = onOpenAdultSection,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = studio.adult),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_open_adult_btn"),
-                            ) {
-                                Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("تصفح قنوات الكبار", color = Color.White)
-                            }
-                            OutlinedButton(
-                                onClick = { onToggleAdultEnabled(false) },
-                                shape = RoundedCornerShape(12.dp),
-                            ) {
-                                Text("إخفاء وقفل")
-                            }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showDisclaimerDialog = true }
+                            .padding(14.dp)
+                            .testTag("settings_disclaimer_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SettingsIconBox(
+                            icon = Icons.Rounded.Gavel,
+                            tint = MaterialTheme.colorScheme.primary,
+                            container = MaterialTheme.colorScheme.primaryContainer,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.disclaimer_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = stringResource(R.string.disclaimer_short),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SettingsIconBox(
+                            icon = Icons.Rounded.Shield,
+                            tint = studio.amber,
+                            container = studio.amberContainer,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "حماية المحتوى مفعّلة تلقائياً",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "يتم استبعاد وحجب القنوات غير المناسبة (+18) تلقائياً من الدليل والقوائم المستوردة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -483,7 +515,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SettingsIconBox(
-                            icon = Icons.Rounded.PlaylistAdd,
+                            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                             tint = Color(0xFFA855F7),
                             container = Color(0xFFA855F7).copy(alpha = 0.16f),
                         )
@@ -495,7 +527,7 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "تُوزَّع القنوات على نفس الأقسام مع عزل قنوات الكبار تلقائياً",
+                                text = "تُوزَّع القنوات على الأقسام تلقائياً مع استبعاد أي محتوى غير مناسب",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -569,6 +601,32 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            title = { Text(text = stringResource(R.string.privacy_policy_title), fontWeight = FontWeight.Bold) },
+            text = { Text(text = stringResource(R.string.privacy_policy_body)) },
+            confirmButton = {
+                TextButton(onClick = { showPrivacyDialog = false }) {
+                    Text(text = stringResource(R.string.dialog_close))
+                }
+            },
+        )
+    }
+
+    if (showDisclaimerDialog) {
+        AlertDialog(
+            onDismissRequest = { showDisclaimerDialog = false },
+            title = { Text(text = stringResource(R.string.disclaimer_title), fontWeight = FontWeight.Bold) },
+            text = { Text(text = stringResource(R.string.disclaimer_body)) },
+            confirmButton = {
+                TextButton(onClick = { showDisclaimerDialog = false }) {
+                    Text(text = stringResource(R.string.dialog_close))
+                }
+            },
+        )
     }
 }
 
