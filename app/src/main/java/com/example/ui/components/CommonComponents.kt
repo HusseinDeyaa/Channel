@@ -237,7 +237,7 @@ fun ChannelCard(
                 }
             }
 
-            if (onPlayClick != null && (hasLiveStream || channel.hasWebsite)) {
+            if (onPlayClick != null && hasLiveStream) {
                 IconButton(
                     onClick = onPlayClick,
                     modifier = Modifier.testTag("play_btn_${channel.id}"),
@@ -245,7 +245,7 @@ fun ChannelCard(
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(R.string.cd_play),
-                        tint = if (hasLiveStream) studio.active else MaterialTheme.colorScheme.primary,
+                        tint = studio.active,
                         modifier = Modifier.size(24.dp),
                     )
                 }

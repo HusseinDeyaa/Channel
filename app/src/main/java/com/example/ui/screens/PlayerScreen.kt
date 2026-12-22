@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -13,7 +14,6 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -117,11 +118,12 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.AspectRatioMode
 import com.example.data.Channel
+import com.example.data.ExternalPlayerLauncher
+import com.example.data.ExternalPlayerTarget
 import com.example.data.PlayerMode
 import com.example.data.PlayerSession
 import com.example.data.StreamFormat
 import com.example.data.StreamRepository
-import com.example.data.StreamSource
 import com.example.ui.components.ChannelCard
 import com.example.ui.components.PlayerTrackSheet
 import com.example.ui.components.StatusPill
@@ -134,6 +136,7 @@ fun PlayerScreen(
     session: PlayerSession,
     relatedChannels: List<Channel>,
     favoriteIds: Set<String>,
+    liveChannelIds: Set<String>,
     onBack: () -> Unit,
     onSelectStreamIndex: (Int) -> Unit,
     onOpenCustomStreamDialog: () -> Unit,
@@ -148,11 +151,12 @@ fun PlayerScreen(
 
     val activeStream = session.activeStream
     val effectiveWebUrl = session.webUrl ?: activeStream?.takeIf { it.isWebPage || it.format == StreamFormat.WEB }?.url
+    val hasPlayableVideo = activeStream != null && !activeStream.isWebPage && activeStream.format != StreamFormat.WEB
 
     var mode by remember(session.title, session.activeStreamIndex, session.initialMode) {
         mutableStateOf(
             when {
-                activeStream != null && activeStream.format != StreamFormat.WEB && !activeStream.isWebPage -> session.initialMode
+                hasPlayableVideo -> session.initialMode
                 !effectiveWebUrl.isNullOrBlank() -> PlayerMode.WEB
                 else -> PlayerMode.VIDEO
             }
@@ -171,6 +175,13 @@ fun PlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    // WebView error / retry state
+    var webErrorText by remember(effectiveWebUrl) { mutableStateOf<String?>(null) }
+    var webReloadToken by remember { mutableLongStateOf(0L) }
+    var useVlcUserAgent by remember(activeStream?.url) { mutableStateOf(false) }
+
+    val showDockedHeader = !isFullscreen && (mode == PlayerMode.WEB || !hasPlayableVideo)
 
     // Fullscreen system bar & orientation management
     LaunchedEffect(isFullscreen) {
@@ -206,12 +217,17 @@ fun PlayerScreen(
     }
 
     // Build ExoPlayer tuned for universal IPTV/media playback
-    val exoPlayer = remember(activeStream?.url, activeStream?.userAgent, activeStream?.referrer) {
+    val exoPlayer = remember(activeStream?.url, activeStream?.userAgent, activeStream?.referrer, useVlcUserAgent) {
+        val resolvedUa = when {
+            useVlcUserAgent -> ExternalPlayerLauncher.VLC_USER_AGENT
+            !activeStream?.userAgent.isNullOrBlank() -> activeStream!!.userAgent!!
+            else -> StreamRepository.DEFAULT_USER_AGENT
+        }
         val httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
-            .setUserAgent(activeStream?.userAgent?.takeIf { it.isNotBlank() } ?: StreamRepository.DEFAULT_USER_AGENT)
+            .setUserAgent(resolvedUa)
 
         val extraHeaders = buildMap<String, String> {
             activeStream?.referrer?.takeIf { it.isNotBlank() }?.let { ref ->
@@ -269,7 +285,7 @@ fun PlayerScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                errorMessage = error.errorCodeName.replace('_', ' ')
+                errorMessage = humanReadablePlaybackError(error)
                 showControls = true
             }
         }
@@ -278,7 +294,7 @@ fun PlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> exoPlayer.pause()
-                Lifecycle.Event.ON_START -> if (mode == PlayerMode.VIDEO && activeStream != null) {
+                Lifecycle.Event.ON_START -> if (mode == PlayerMode.VIDEO && hasPlayableVideo) {
                     exoPlayer.playWhenReady = true
                 }
                 else -> Unit
@@ -295,7 +311,7 @@ fun PlayerScreen(
 
     // Load active stream into ExoPlayer
     LaunchedEffect(exoPlayer, activeStream?.url, mode) {
-        if (mode == PlayerMode.VIDEO && activeStream != null && activeStream.format != StreamFormat.WEB && !activeStream.isWebPage) {
+        if (mode == PlayerMode.VIDEO && hasPlayableVideo && activeStream != null) {
             errorMessage = null
             isBuffering = true
             val mediaItemBuilder = MediaItem.Builder()
@@ -331,11 +347,35 @@ fun PlayerScreen(
         }
     }
 
+    val badgeText = when {
+        mode == PlayerMode.WEB -> StreamFormat.WEB.badge
+        activeStream != null -> activeStream.format.badge
+        else -> "لا يوجد بث"
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
+        // Docked header bar for Web mode / No-stream mode so it NEVER overlaps page text
+        if (showDockedHeader) {
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                PlayerHeaderBar(
+                    title = activeStream?.title?.takeIf { session.isPlaylist } ?: session.title,
+                    badgeText = badgeText,
+                    showLivePill = false,
+                    showVideoControls = false,
+                    isFullscreen = false,
+                    onBack = onBack,
+                    onTracksClick = {},
+                    onAspectClick = {},
+                    onFullscreenClick = { isFullscreen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
         // Video / Web Surface Stage
         Box(
             modifier = if (isFullscreen) {
@@ -352,18 +392,32 @@ fun PlayerScreen(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {
-                    if (mode == PlayerMode.VIDEO) showControls = !showControls
+                    if (mode == PlayerMode.VIDEO && hasPlayableVideo) showControls = !showControls
                 },
         ) {
             when {
                 mode == PlayerMode.WEB && !effectiveWebUrl.isNullOrBlank() -> {
-                    EmbeddedWebPlayer(
-                        url = effectiveWebUrl,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (webErrorText != null) {
+                        StyledWebErrorOverlay(
+                            url = effectiveWebUrl,
+                            reason = webErrorText!!,
+                            onRetry = {
+                                webErrorText = null
+                                webReloadToken++
+                            },
+                            onOpenCustomUrl = onOpenCustomStreamDialog,
+                        )
+                    } else {
+                        EmbeddedWebPlayer(
+                            url = effectiveWebUrl,
+                            reloadToken = webReloadToken,
+                            onPageError = { err -> webErrorText = err },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
 
-                activeStream != null && !activeStream.isWebPage && activeStream.format != StreamFormat.WEB -> {
+                hasPlayableVideo && activeStream != null -> {
                     AndroidView(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
@@ -388,17 +442,19 @@ fun PlayerScreen(
                 }
 
                 else -> {
-                    // No direct stream available state
                     NoStreamOverlay(
                         hasWebUrl = !effectiveWebUrl.isNullOrBlank(),
-                        onOpenWeb = { mode = PlayerMode.WEB },
+                        onOpenWeb = {
+                            webErrorText = null
+                            mode = PlayerMode.WEB
+                        },
                         onOpenCustomUrl = onOpenCustomStreamDialog,
                     )
                 }
             }
 
             // Buffering indicator
-            if (mode == PlayerMode.VIDEO && isBuffering && errorMessage == null && activeStream != null) {
+            if (mode == PlayerMode.VIDEO && isBuffering && errorMessage == null && hasPlayableVideo) {
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -413,12 +469,12 @@ fun PlayerScreen(
                 }
             }
 
-            // Error recovery overlay
-            if (mode == PlayerMode.VIDEO && errorMessage != null && activeStream != null) {
+            // Video Error recovery overlay
+            if (mode == PlayerMode.VIDEO && errorMessage != null && hasPlayableVideo) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.82f))
+                        .background(Color.Black.copy(alpha = 0.86f))
                         .padding(16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -439,11 +495,11 @@ fun PlayerScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "${stringResource(R.string.player_error_generic)}\n($errorMessage)",
+                            text = errorMessage!!,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color.White.copy(alpha = 0.82f),
                             textAlign = TextAlign.Center,
-                            maxLines = 2,
+                            maxLines = 3,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
@@ -458,6 +514,26 @@ fun PlayerScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(stringResource(R.string.player_retry))
                             }
+                            if (!useVlcUserAgent) {
+                                OutlinedButton(
+                                    onClick = {
+                                        errorMessage = null
+                                        useVlcUserAgent = true
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text("وضع VLC", color = Color.White)
+                                }
+                            } else if (activeStream != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        ExternalPlayerLauncher.launch(context, activeStream, ExternalPlayerTarget.VLC)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text("فتح بـ VLC", color = Color.White)
+                                }
+                            }
                             if (session.streams.size > 1) {
                                 OutlinedButton(
                                     onClick = {
@@ -468,241 +544,160 @@ fun PlayerScreen(
                                 ) {
                                     Text(stringResource(R.string.player_next_server), color = Color.White)
                                 }
-                            } else if (!effectiveWebUrl.isNullOrBlank()) {
-                                OutlinedButton(
-                                    onClick = { mode = PlayerMode.WEB },
-                                    shape = RoundedCornerShape(12.dp),
-                                ) {
-                                    Text(stringResource(R.string.player_try_web), color = Color.White)
-                                }
                             }
                         }
                     }
                 }
             }
 
-            // Player Overlay Controls
-            androidx.compose.animation.AnimatedVisibility(
-                visible = showControls || mode == PlayerMode.WEB || activeStream == null,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Top Bar gradient
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
-                                )
-                            )
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
-                            .align(Alignment.TopCenter),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = {
+            // Floating overlay controls ONLY when playing video (or fullscreen Web)
+            if (!showDockedHeader) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showControls || mode == PlayerMode.WEB,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        PlayerHeaderBar(
+                            title = activeStream?.title?.takeIf { session.isPlaylist } ?: session.title,
+                            badgeText = badgeText,
+                            showLivePill = mode == PlayerMode.VIDEO && isLive && hasPlayableVideo,
+                            showVideoControls = mode == PlayerMode.VIDEO && hasPlayableVideo,
+                            isFullscreen = isFullscreen,
+                            onBack = {
                                 if (isFullscreen) isFullscreen = false else onBack()
                             },
-                            modifier = Modifier.testTag("player_back_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.cd_back),
-                                tint = Color.White,
-                            )
-                        }
+                            onTracksClick = { showTrackSheet = true },
+                            onAspectClick = {
+                                aspectMode = when (aspectMode) {
+                                    AspectRatioMode.FIT -> AspectRatioMode.ZOOM
+                                    AspectRatioMode.ZOOM -> AspectRatioMode.FILL
+                                    AspectRatioMode.FILL -> AspectRatioMode.FIT
+                                }
+                            },
+                            onFullscreenClick = { isFullscreen = !isFullscreen },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                                    )
+                                )
+                                .align(Alignment.TopCenter),
+                        )
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeStream?.title?.takeIf { session.isPlaylist } ?: session.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        // Center playback controls (video mode only)
+                        if (mode == PlayerMode.VIDEO && hasPlayableVideo && errorMessage == null && !isBuffering) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalArrangement = Arrangement.spacedBy(20.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val badgeText = if (mode == PlayerMode.WEB) {
-                                    StreamFormat.WEB.badge
-                                } else {
-                                    activeStream?.format?.badge ?: "AUTO"
-                                }
-                                StatusPill(
-                                    text = badgeText,
-                                    color = Color.White,
-                                    container = Color.White.copy(alpha = 0.22f),
-                                )
-                                if (mode == PlayerMode.VIDEO && isLive && activeStream != null) {
-                                    StatusPill(
-                                        text = stringResource(R.string.player_live_badge),
-                                        color = Color.White,
-                                        container = Color(0xFFDC2626),
-                                    )
-                                }
-                            }
-                        }
-
-                        if (mode == PlayerMode.VIDEO && activeStream != null) {
-                            IconButton(
-                                onClick = { showTrackSheet = true },
-                                modifier = Modifier.testTag("player_tracks_btn"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = stringResource(R.string.cd_tracks),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    aspectMode = when (aspectMode) {
-                                        AspectRatioMode.FIT -> AspectRatioMode.ZOOM
-                                        AspectRatioMode.ZOOM -> AspectRatioMode.FILL
-                                        AspectRatioMode.FILL -> AspectRatioMode.FIT
-                                    }
-                                },
-                                modifier = Modifier.testTag("player_aspect_btn"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AspectRatio,
-                                    contentDescription = stringResource(R.string.cd_aspect_ratio),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = { isFullscreen = !isFullscreen },
-                            modifier = Modifier.testTag("player_fullscreen_btn"),
-                        ) {
-                            Icon(
-                                imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                contentDescription = stringResource(
-                                    if (isFullscreen) R.string.cd_exit_fullscreen else R.string.cd_fullscreen
-                                ),
-                                tint = Color.White,
-                            )
-                        }
-                    }
-
-                    // Center playback controls (video mode only)
-                    if (mode == PlayerMode.VIDEO && activeStream != null && errorMessage == null && !isBuffering) {
-                        Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (!isLive && durationMs > 0L) {
-                                IconButton(
-                                    onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Replay10,
-                                        contentDescription = stringResource(R.string.cd_seek_backward),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(30.dp),
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                modifier = Modifier
-                                    .size(58.dp)
-                                    .clip(CircleShape)
-                                    .testTag("player_play_pause_btn")
-                                    .clickable {
-                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                    },
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.58f),
-                                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(32.dp),
-                                    )
-                                }
-                            }
-
-                            if (!isLive && durationMs > 0L) {
-                                IconButton(
-                                    onClick = { exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs)) },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Forward10,
-                                        contentDescription = stringResource(R.string.cd_seek_forward),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(30.dp),
-                                    )
-                                }
-                            } else if (session.streams.size > 1) {
-                                IconButton(
-                                    onClick = {
-                                        val next = (session.activeStreamIndex + 1) % session.streams.size
-                                        onSelectStreamIndex(next)
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SkipNext,
-                                        contentDescription = stringResource(R.string.player_next_server),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Bottom seek bar for VOD streams
-                    if (mode == PlayerMode.VIDEO && activeStream != null && !isLive && durationMs > 0L) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))
+                                if (!isLive && durationMs > 0L) {
+                                    IconButton(
+                                        onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Replay10,
+                                            contentDescription = stringResource(R.string.cd_seek_backward),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(30.dp),
                                         )
+                                    }
+                                }
+
+                                Surface(
+                                    modifier = Modifier
+                                        .size(58.dp)
+                                        .clip(CircleShape)
+                                        .testTag("player_play_pause_btn")
+                                        .clickable {
+                                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                        },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.58f),
+                                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(32.dp),
+                                        )
+                                    }
+                                }
+
+                                if (!isLive && durationMs > 0L) {
+                                    IconButton(
+                                        onClick = { exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs)) },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Forward10,
+                                            contentDescription = stringResource(R.string.cd_seek_forward),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(30.dp),
+                                        )
+                                    }
+                                } else if (session.streams.size > 1) {
+                                    IconButton(
+                                        onClick = {
+                                            val next = (session.activeStreamIndex + 1) % session.streams.size
+                                            onSelectStreamIndex(next)
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SkipNext,
+                                            contentDescription = stringResource(R.string.player_next_server),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Bottom seek bar for VOD streams
+                        if (mode == PlayerMode.VIDEO && hasPlayableVideo && !isLive && durationMs > 0L) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))
+                                            )
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .align(Alignment.BottomCenter),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = formatDuration(positionMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
                                     )
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    .align(Alignment.BottomCenter),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = formatDuration(positionMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                )
-                                Slider(
-                                    value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
-                                    onValueChange = { frac ->
-                                        val target = (frac * durationMs).toLong()
-                                        positionMs = target
-                                        exoPlayer.seekTo(target)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = MaterialTheme.colorScheme.primary,
-                                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                                    ),
-                                )
-                                Text(
-                                    text = formatDuration(durationMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                )
+                                    Slider(
+                                        value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
+                                        onValueChange = { frac ->
+                                            val target = (frac * durationMs).toLong()
+                                            positionMs = target
+                                            exoPlayer.seekTo(target)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = MaterialTheme.colorScheme.primary,
+                                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                                        ),
+                                    )
+                                    Text(
+                                        text = formatDuration(durationMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                    )
+                                }
                             }
                         }
                     }
@@ -767,12 +762,21 @@ fun PlayerScreen(
                                 }
                             }
 
+                            // Helpful hint when no direct stream exists
+                            if (!hasPlayableVideo && !effectiveWebUrl.isNullOrBlank()) {
+                                Text(
+                                    text = "هذه القناة ليس لها رابط بث مباشر مسجّل في قائمة iptv-org — تم فتح موقعها الرسمي (وقد يكون موقعاً تعريفياً أو متوقفاً).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = studio.amber,
+                                )
+                            }
+
                             // Mode & utility buttons
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (activeStream != null && !activeStream.isWebPage) {
+                                if (hasPlayableVideo) {
                                     FilterChip(
                                         selected = mode == PlayerMode.VIDEO,
                                         onClick = { mode = PlayerMode.VIDEO },
@@ -785,7 +789,10 @@ fun PlayerScreen(
                                 if (!effectiveWebUrl.isNullOrBlank()) {
                                     FilterChip(
                                         selected = mode == PlayerMode.WEB,
-                                        onClick = { mode = PlayerMode.WEB },
+                                        onClick = {
+                                            webErrorText = null
+                                            mode = PlayerMode.WEB
+                                        },
                                         label = { Text(stringResource(R.string.player_mode_web)) },
                                         leadingIcon = {
                                             Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -803,8 +810,69 @@ fun PlayerScreen(
                                 )
                             }
 
+                            // External specialized players bar (ExoPlayer / VLC / MX Player / Other)
+                            if (activeStream != null && !activeStream.isWebPage) {
+                                Text(
+                                    text = "المشغل: ExoPlayer الداخلي أو فتح مباشر في مشغل M3U خارجي",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    item {
+                                        FilterChip(
+                                            selected = !useVlcUserAgent,
+                                            onClick = {
+                                                mode = PlayerMode.VIDEO
+                                                useVlcUserAgent = false
+                                            },
+                                            label = { Text("ExoPlayer") },
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = useVlcUserAgent,
+                                            onClick = {
+                                                mode = PlayerMode.VIDEO
+                                                useVlcUserAgent = true
+                                            },
+                                            label = { Text("Exo (هوية VLC)") },
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                ExternalPlayerLauncher.launch(context, activeStream, ExternalPlayerTarget.VLC)
+                                            },
+                                            label = { Text("فتح بـ VLC") },
+                                            modifier = Modifier.testTag("open_in_vlc_btn"),
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                ExternalPlayerLauncher.launch(context, activeStream, ExternalPlayerTarget.MX_PLAYER)
+                                            },
+                                            label = { Text("MX Player") },
+                                            modifier = Modifier.testTag("open_in_mx_btn"),
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                ExternalPlayerLauncher.launch(context, activeStream, ExternalPlayerTarget.SYSTEM_CHOOSER)
+                                            },
+                                            label = { Text("مشغل آخر") },
+                                            modifier = Modifier.testTag("open_in_other_player_btn"),
+                                        )
+                                    }
+                                }
+                            }
+
                             // Active stream format & URL info
-                            if (activeStream != null && mode == PlayerMode.VIDEO) {
+                            if (activeStream != null && mode == PlayerMode.VIDEO && hasPlayableVideo) {
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                     Text(
                                         text = "${activeStream.format.badge}${activeStream.quality?.let { " • $it" } ?: ""} — ${activeStream.url}",
@@ -920,11 +988,15 @@ fun PlayerScreen(
                         )
                     }
                     items(relatedChannels, key = { it.id }) { related ->
+                        val hasLive = related.id in liveChannelIds
                         ChannelCard(
                             channel = related,
                             isFavorite = related.id in favoriteIds,
-                            hasLiveStream = false,
+                            hasLiveStream = hasLive,
                             onClick = { onPlayRelatedChannel(related) },
+                            onPlayClick = if (hasLive) {
+                                { onPlayRelatedChannel(related) }
+                            } else null,
                             onToggleFavorite = { onToggleFavorite(related.id) },
                         )
                     }
@@ -943,6 +1015,165 @@ fun PlayerScreen(
             },
             onDismiss = { showTrackSheet = false },
         )
+    }
+}
+
+@Composable
+private fun PlayerHeaderBar(
+    title: String,
+    badgeText: String,
+    showLivePill: Boolean,
+    showVideoControls: Boolean,
+    isFullscreen: Boolean,
+    onBack: () -> Unit,
+    onTracksClick: () -> Unit,
+    onAspectClick: () -> Unit,
+    onFullscreenClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.testTag("player_back_btn"),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.cd_back),
+                tint = Color.White,
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusPill(
+                    text = badgeText,
+                    color = Color.White,
+                    container = Color.White.copy(alpha = 0.22f),
+                )
+                if (showLivePill) {
+                    StatusPill(
+                        text = stringResource(R.string.player_live_badge),
+                        color = Color.White,
+                        container = Color(0xFFDC2626),
+                    )
+                }
+            }
+        }
+
+        if (showVideoControls) {
+            IconButton(
+                onClick = onTracksClick,
+                modifier = Modifier.testTag("player_tracks_btn"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = stringResource(R.string.cd_tracks),
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+            IconButton(
+                onClick = onAspectClick,
+                modifier = Modifier.testTag("player_aspect_btn"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AspectRatio,
+                    contentDescription = stringResource(R.string.cd_aspect_ratio),
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+
+        IconButton(
+            onClick = onFullscreenClick,
+            modifier = Modifier.testTag("player_fullscreen_btn"),
+        ) {
+            Icon(
+                imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                contentDescription = stringResource(
+                    if (isFullscreen) R.string.cd_exit_fullscreen else R.string.cd_fullscreen
+                ),
+                tint = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StyledWebErrorOverlay(
+    url: String,
+    reason: String,
+    onRetry: () -> Unit,
+    onOpenCustomUrl: () -> Unit,
+) {
+    val studio = LocalStudioColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0A0E17))
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.WifiOff,
+            contentDescription = null,
+            tint = studio.adult,
+            modifier = Modifier.size(34.dp),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "تعذر فتح موقع القناة",
+            style = MaterialTheme.typography.titleSmall,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = reason,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.78f),
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = url,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onRetry, shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(stringResource(R.string.player_retry))
+            }
+            OutlinedButton(onClick = onOpenCustomUrl, shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Rounded.Link, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(stringResource(R.string.player_enter_url), color = Color.White)
+            }
+        }
     }
 }
 
@@ -1003,6 +1234,8 @@ private fun NoStreamOverlay(
 @Composable
 private fun EmbeddedWebPlayer(
     url: String,
+    reloadToken: Long,
+    onPageError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     AndroidView(
@@ -1026,12 +1259,37 @@ private fun EmbeddedWebPlayer(
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         return false
                     }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?,
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            val codeDesc = error?.description?.toString().orEmpty()
+                            val readable = when {
+                                codeDesc.contains("ERR_NAME_NOT_RESOLVED", true) ->
+                                    "نطاق الموقع غير موجود أو محجوب من مزود الإنترنت (ERR_NAME_NOT_RESOLVED)"
+                                codeDesc.contains("ERR_CONNECTION_TIMED_OUT", true) ->
+                                    "انتهت مهلة الاتصال بالخادم"
+                                codeDesc.contains("ERR_CONNECTION_REFUSED", true) ->
+                                    "الخادم رفض الاتصال أو الموقع متوقف"
+                                codeDesc.contains("ERR_INTERNET_DISCONNECTED", true) ->
+                                    "لا يوجد اتصال بالإنترنت"
+                                else -> codeDesc.ifBlank { "تعذر تحميل الصفحة" }
+                            }
+                            onPageError(readable)
+                        }
+                    }
                 }
                 loadUrl(url)
             }
         },
         update = { webView ->
-            if (webView.url != url) {
+            val currentTag = webView.tag as? Pair<*, *>
+            val desiredTag = url to reloadToken
+            if (currentTag != desiredTag) {
+                webView.tag = desiredTag
                 webView.loadUrl(url)
             }
         },
@@ -1041,6 +1299,25 @@ private fun EmbeddedWebPlayer(
         },
         modifier = modifier,
     )
+}
+
+@OptIn(UnstableApi::class)
+private fun humanReadablePlaybackError(error: PlaybackException): String {
+    return when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ->
+            "تعذر الاتصال بخادم البث (قد يكون متوقفاً أو محجوباً في بلدك أو يتطلب VPN)"
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+            "انتهت مهلة الاتصال بخادم البث"
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+            "رفض خادم البث الوصول (ربما الرابط منتهي الصلاحية أو مقيد جغرافياً)"
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ->
+            "ملف البث تالف أو غير قياسي"
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+            "صيغة الفيديو أو الصوت غير مدعومة على هذا الجهاز"
+        else -> error.errorCodeName.replace('_', ' ')
+    }
 }
 
 private fun formatDuration(ms: Long): String {

@@ -71,6 +71,7 @@ fun HomeScreen(
     onToggleTheme: () -> Unit,
     onSearchBarClick: () -> Unit,
     onOpenCustomStreamDialog: () -> Unit,
+    onOpenLiveChannels: () -> Unit,
     onOpenAllChannels: () -> Unit,
     onOpenArabChannels: () -> Unit,
     onOpenCategory: (String) -> Unit,
@@ -250,13 +251,12 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("home_universal_player_card")
-                    .clickable(onClick = onOpenCustomStreamDialog),
+                    .testTag("home_universal_player_card"),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, studio.active.copy(alpha = 0.45f)),
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
@@ -265,49 +265,70 @@ fun HomeScreen(
                             )
                         )
                         .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(studio.activeContainer),
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayCircle,
-                            contentDescription = null,
-                            tint = studio.active,
-                            modifier = Modifier.size(28.dp),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(studio.activeContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayCircle,
+                                contentDescription = null,
+                                tint = studio.active,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.player_custom_card_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = when (streamsLoadState) {
+                                    StreamsLoadState.Loading -> stringResource(R.string.player_streams_loading)
+                                    is StreamsLoadState.Ready -> stringResource(R.string.player_streams_ready, streamsLoadState.channelCount)
+                                    is StreamsLoadState.Failed -> stringResource(R.string.player_streams_offline)
+                                    StreamsLoadState.Idle -> stringResource(R.string.player_custom_card_subtitle)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.player_custom_card_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = when (streamsLoadState) {
-                                StreamsLoadState.Loading -> stringResource(R.string.player_streams_loading)
-                                is StreamsLoadState.Ready -> stringResource(R.string.player_streams_ready, streamsLoadState.channelCount)
-                                is StreamsLoadState.Failed -> stringResource(R.string.player_streams_offline)
-                                StreamsLoadState.Idle -> stringResource(R.string.player_custom_card_subtitle)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.material3.Button(
+                            onClick = onOpenCustomStreamDialog,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("رابط / قائمة M3U", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = onOpenLiveChannels,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_live_only_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("القنوات المباشرة", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                        contentDescription = null,
-                        tint = studio.active,
-                        modifier = Modifier.size(16.dp),
-                    )
                 }
             }
         }

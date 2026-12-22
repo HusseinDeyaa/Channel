@@ -198,6 +198,29 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(showCustomStreamDialog = false) }
     }
 
+    fun openLiveChannels() {
+        val data = currentData() ?: return
+        val liveCount = _uiState.value.liveChannelIds.count { id ->
+            val ch = data.channelsById[id]
+            ch != null && !ch.isAdult
+        }
+        val screen = SubScreen.ChannelList(
+            title = "قنوات لها بث مباشر",
+            subtitle = "$liveCount قناة عامة متاحة في iptv-org",
+            source = ChannelListSource.AllRegular,
+        )
+        _uiState.update {
+            it.copy(
+                backStack = it.backStack + screen,
+                channelListState = ChannelListState(
+                    statusFilter = ChannelStatusFilter.LIVE_AVAILABLE,
+                    isFiltering = true,
+                ),
+            )
+        }
+        applyListFilter(screen.source, debounce = false)
+    }
+
     fun playCustomStreamUrl(
         rawUrl: String,
         title: String,
@@ -206,7 +229,9 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
     ) {
         _uiState.update { it.copy(showCustomStreamDialog = false) }
         viewModelScope.launch {
-            if (isLikelyM3uPlaylistUrl(rawUrl)) {
+            val isM3u = isLikelyM3uPlaylistUrl(rawUrl)
+            val isM3u8 = rawUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+            if (isM3u || isM3u8) {
                 try {
                     val entries = M3uParser.loadFromUrl(rawUrl, userAgent, referrer)
                     if (entries.isNotEmpty()) {
@@ -224,7 +249,9 @@ class ChannelsViewModel(application: Application) : AndroidViewModel(application
                         return@launch
                     }
                 } catch (_: Exception) {
-                    _uiState.update { it.copy(userNotice = "تعذر قراءة قائمة التشغيل، جاري التشغيل كرابط مباشر") }
+                    if (isM3u) {
+                        _uiState.update { it.copy(userNotice = "تعذر قراءة قائمة التشغيل، جاري التشغيل كرابط مباشر") }
+                    }
                 }
             }
 
